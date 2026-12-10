@@ -81,6 +81,7 @@ ZapLabs is designed for **zero-wallet-connect** mobile trading from Phantom, Pum
 | **7. Round-5 Strategy Forge & Relay Audit** | Strategy compiler, blob relay, direct routes, Layer 1/3 UI | 10 (`2C / 4H / 4M`) | Deterministic PoC regression suite | **CLOSED** |
 | **8. Round-6 Zero-Bug Convergence Gate** | 5 consecutive independent audit passes (`20 -> 14 -> 7 -> 1 -> 0`) | 42 (`4C / 20H / 18M`) | Pass 5 confirmed `0C / 0H / 0M` | **CONVERGED (`0` open)** |
 | **9. Cold-Treasury Isolation & Keyless-PDA Proof** | Cold treasury separation, direct `route_ata -> vault_pda_ata`, `LiteSVM` | 2 architectural hardenings | Compiled-BPF `LiteSVM` + live `Ix 8` timelock | **VERIFIED** |
+| **10. True 0-Hop Keyless Custody & `ZAPING01` (`sBPFv3`) Audit** | `ZAPING01` `LbPair` oracle floor, `keylessVault.ts`, Token-2022 & live mainnet proofs | 16 (`4C / 7H / 5M`) | Compiled `sBPFv3` `LiteSVM` + live mainnet 0-hop SPL & 50/50 txs | **CLOSED (`0` open)** |
 
 ---
 
@@ -113,6 +114,13 @@ ZapLabs is designed for **zero-wallet-connect** mobile trading from Phantom, Pum
 - **Zero-Swap MM Rebalance Atomicity & Fallback Safety (`R6-CRIT-1`, `R6P2-CRIT-1`, `R6P3-CRIT-1`, `R6P4-MED-1`):** Threaded `forgeSpec` across all MM open, retry, and rebalance paths; enforced `NOOP_SKIPPED` whenever any deployable side has a null target range or zero add instructions across primary, `>1,232B` no-claim, and 2-step fallbacks; added post-Step-1 ATA completeness verification so partial RPC lag preserves SQLite cost-basis floors for automatic recovery.
 - **Relay Queue Isolation & Anti-Starvation (`R5-CRIT-1`, `R5-HIGH-2`, `R6-HIGH-10`):** Separated fast mint/bind relay loops from LLM compile loops, enforced bounded per-IP sliding-window rate limits and active-first queue prioritization, deleted completed/expired relay blobs promptly, and bounded all in-memory caches and WebSocket subscription sets.
 - **5-Pass Convergence Curve:** `Pass 1 (20) -> Pass 2 (14) -> Pass 3 (7) -> Pass 4 (1) -> Pass 5 (0 CRITICAL / 0 HIGH / 0 MEDIUM)`.
+
+### 4.5 True 0-Hop Keyless Custody & `ZAPING01` (`sBPFv3`) On-Chain Oracle Proof (Campaign 10)
+- **`ZAPING01` (`8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE`, `sBPFv3` `Flags: 0x3`) On-Chain Anti-Sandwich Oracle:** Enforces a hard-coded **93% Meteora `LbPair` active-bin oracle floor** (using overflow-safe normalized Q64 fixed-point exponentiation across both canonical `TOKEN/WSOL` and inverted `WSOL/TOKEN` pools) plus a **1.0 SOL minimum WSOL reserve** check, proving in compiled-BPF `LiteSVM` that even a compromised keeper passing `min_wsol_out = 1` with a 50% sandwich cut hard-reverts (`Custom(1004)`).
+- **Zero-EOA-Transit Live Mainnet Proofs:**
+  - *0% Entry-Swap SPL (`/s/ladder`, `$BONK`):* Direct user transfer into keyless `ZAPPOS01` Vault PDA ATA (`2J3Q7SBgcXvunPcJHnH5q5RGb3bDyJM5Dbs4hZPZs6Anm9dwJ46FQJ9saSevatw7gtQFQ3PYUCx9rdqCZiVibAYd`) -> keyless Meteora open (`51q1p1xqHP7suAyZpdzySqvWbJ79naTGaLZ5SxvfedjZKwMae63DEtXeVKi3hvL6hA4tH4Eu1dnV5sVnFmLBxbKN`) -> full settlement & PDA close (`2Hyy5p7wR1V57icr5ZxfxWrT6f61iGNbWTy4DSSuGRtmDDUEZmxyX79rY3pRGjNwdYUi6PyoUmLjvxTYG6Wdvyfc`).
+  - *50/50 Swap Ingress (`/s/chop50`, `$BONK`):* Direct user transfer into keyless `ZAPING01` `IngressPDA` ATA (`4Zgq4K45vKNzi4jM7aQKjnMytRRQCNoaT6ySdGDy1ENBER4Abju31eMVqrkJGEjW3ZfWNYENr9KwT4CsZPuj2WhN`) -> on-chain oracle-verified `ZAPING01` Jupiter CPI swap (`5wQoRuw6uii4rBji4EykGwsynmzLwiSAnVE3aNhFod3Ax9GnWkGGNYmbP5QzSyteg75QYzCbCteD82vx5Wdt3MqN`) -> 2-sided `ZAPPOS01` Meteora open (`2brDytWhvKZsEJX34aT9o5aFutTZZjCgabqh6b4gcRs2ybE2wHtnXQHMHmdpCptTRhsJLEbwybdTKvfo75sPMsnL`) -> full settlement & PDA close (`4uUeq5Uu8BknT9WPBW4cTwbTP1Kq5XCq1zNEdaLsvQFBkKa9bPZQkUxdYJafJHpBgRhVmshvMMJQitRtmmf4iXGS`).
+- **Keyless Engine Hardening (15 Findings Closed):** Closed multi-layer keeper-rent anti-drain caps (`REFUNDED`/`FAILED` counted in 24h limits, global 24h cap, 2h open/close cooldown, sub-dust ignore, `BinArray` pre-existence check, `keeper_0` reimbursement), Token-2022 `NonZeroWithheldAmount` (`0x26`) safe exit/refund guards, closed-`vaultWsolAta` SystemProgram ownership recovery, post-open accidental 2nd-deposit auto-sweeper, chunked >100-intent watcher pagination, crash recovery for stale `DEPLOYING`/`REFUND_PENDING` intents, `SOL`-mode market-price sanity check, and Token-2022 `TransferHook`/`NonTransferable` screening.
 
 ---
 

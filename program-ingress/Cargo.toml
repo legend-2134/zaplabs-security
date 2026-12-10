@@ -1,0 +1,23 @@
+[package]
+name = "zaplabs-ingress"
+version = "0.1.0"
+edition = "2021"
+description = "Immutable sBPFv3 keyless swap ingress sidecar (ZAPING01) for ZapLabs 50/50 strategies"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = []
+no-entrypoint = []
+
+[dependencies]
+pinocchio = "0.8"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = true
