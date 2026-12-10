@@ -12,6 +12,7 @@ This repository contains the exact immutable Solana on-chain program source (`pr
 | **Upgrade Authority** | **`none`** (permanently renounced via `--final` at Slot `478250053`) |
 | **Verified Binary SHA-256 (`44,120` bytes)** | `cbb99ca84486440ca19bb0ca0573457a1138b892fe62413b946ca698d9dfd851` |
 | **sBPFv3 Swap Ingress Sidecar (`ZAPING01`)** | `8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE` (`Flags: 0x3`, `28,240` bytes, SHA-256 `eff357aeff9740d7209d2f7f148cb1c898f63586851cf48bdb694c47b96fdda2`) |
+| **`ZAPING01` Upgrade Authority** | **`none`** (permanently renounced via `--final` at Slot `479930467`, tx `58s933MA8k7wwTRnRuuWUCVr2fnzdjFhUXw9T3Bj2g9xzdMU2cvhLyFZQgeCnD12eoxCGduqXAX1skrTRj1VjUBb`) |
 | **`ZAPING01` `Config` PDA (`["ing_cfg"]`)** | `3C8fAiaRqW99K2dkFrHzRszdcaUmn6h3fxVKjhqbvUdq` |
 | **On-Chain `Config` PDA (`["cfg"]`)** | `9SQR22rk728iuWGdteeGsoFCSa51jQcYCGti9Z82zS8d` |
 | **Pending 48h Timelock PDA (`["cfg_pending"]`)** | `CB4RqnRR9juhWCaXAD9jzccFXzfNKCeSMinVUCjEtQKY` |
@@ -25,14 +26,20 @@ This repository contains the exact immutable Solana on-chain program source (`pr
 Anyone can independently verify that mainnet program `BFsp8HhY7QvnVm9kpCgvBeJ4VmGXhxCjzbehcq22NEws` has **no upgrade authority** and matches the compiled `.so` binary in this repository byte-for-byte:
 
 ```bash
-# 1. Confirm Upgrade Authority is permanently `none`
+# 1. Confirm Upgrade Authority is permanently `none` for BOTH immutable programs
 solana program show BFsp8HhY7QvnVm9kpCgvBeJ4VmGXhxCjzbehcq22NEws --url mainnet-beta
+solana program show 8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE --url mainnet-beta
 
-# 2. Dump the live mainnet BPF executable and compare SHA-256 against tests/fixtures/pump_zap_vault.so
+# 2. Dump the live mainnet BPF executables and compare SHA-256 against tests/fixtures/
 solana program dump BFsp8HhY7QvnVm9kpCgvBeJ4VmGXhxCjzbehcq22NEws /tmp/mainnet_vault.so --url mainnet-beta
 head -c 44120 /tmp/mainnet_vault.so | sha256sum
 sha256sum tests/fixtures/pump_zap_vault.so
 # Expected: cbb99ca84486440ca19bb0ca0573457a1138b892fe62413b946ca698d9dfd851
+
+solana program dump 8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE /tmp/mainnet_ingress.so --url mainnet-beta
+head -c 28240 /tmp/mainnet_ingress.so | sha256sum
+sha256sum tests/fixtures/zaplabs_ingress.so
+# Expected: eff357aeff9740d7209d2f7f148cb1c898f63586851cf48bdb694c47b96fdda2
 ```
 
 To rebuild from source (`program/src/lib.rs`) using the Solana BPF toolchain:

@@ -3,6 +3,7 @@
 Ultra-lean Pinocchio (`0.8`) sidecar compiled strictly for **`sBPFv3` (`--arch v3`, `Flags: 0x3`, SIMD-0500 compliant)** so even 50/50 strategies (`entrySwapToSolBps > 0`) achieve **0.000s hot-key custody**:
 
 - **Mainnet Program ID:** `8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE`
+- **Upgrade Authority:** **`none`** (permanently renounced via `--final` at Slot `479930467`, tx `58s933MA8k7wwTRnRuuWUCVr2fnzdjFhUXw9T3Bj2g9xzdMU2cvhLyFZQgeCnD12eoxCGduqXAX1skrTRj1VjUBb`)
 - **On-Chain `Config` PDA (`["ing_cfg"]`):** `3C8fAiaRqW99K2dkFrHzRszdcaUmn6h3fxVKjhqbvUdq`
 - **Verified `sBPFv3` Binary SHA-256 (`28,240` bytes):** `eff357aeff9740d7209d2f7f148cb1c898f63586851cf48bdb694c47b96fdda2`
 
