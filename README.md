@@ -14,6 +14,9 @@ This repository contains the exact immutable Solana on-chain program source (`pr
 | **sBPFv3 Swap Ingress Sidecar (`ZAPING01`)** | `8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE` (`Flags: 0x3`, `28,240` bytes, SHA-256 `eff357aeff9740d7209d2f7f148cb1c898f63586851cf48bdb694c47b96fdda2`) |
 | **`ZAPING01` Upgrade Authority** | **`none`** (permanently renounced via `--final` at Slot `479930467`, tx `58s933MA8k7wwTRnRuuWUCVr2fnzdjFhUXw9T3Bj2g9xzdMU2cvhLyFZQgeCnD12eoxCGduqXAX1skrTRj1VjUBb`) |
 | **`ZAPING01` `Config` PDA (`["ing_cfg"]`)** | `3C8fAiaRqW99K2dkFrHzRszdcaUmn6h3fxVKjhqbvUdq` |
+| **sBPFv3 Permissionless Crank (`ZAPCRANK01`)** | `DTgiAK6dJPz74xPnQWKNTXoTcwqiqPiEUWufvBNBjghL` (`Flags: 0x3`, `34,120` bytes, SHA-256 `4ce5958f06c3a1e30e202d120a8c18ddc4b2e6b34a6ef229a9950d2844a582b2`, Slot `479960187`, tx `3bkgpKiuoDEb2iNBMWRtqjdEfqUMy5poywgQULGjNyAPBnLsGqHdkfnrnSksvVL8nwNFU5MxCQx3pKG3dcRudwpp`) |
+| **`ZAPCRANK01` `crank_signer` PDA (`keeper_2` target)** | `F92vCGwjxJRvnqZnbxShTyHd2CnWRuD6VTDQpwk5aoqU` (bump `255`) |
+| **`ZAPCRANK01` Upgrade Authority** | **Temporary soak authority (`G2doa6eXEGmRBz3ghjZWay7oLGfi6h9qeVNY95Z19Hqq`)** — in 48h timelock soak window pending Monday `--final` burn immediately after live mainnet `keeper_2` activation & crank proof *(core custody programs `ZAPPOS01` and `ZAPING01` remain permanently `Upgrade Authority: none`)* |
 | **On-Chain `Config` PDA (`["cfg"]`)** | `9SQR22rk728iuWGdteeGsoFCSa51jQcYCGti9Z82zS8d` |
 | **Pending 48h Timelock PDA (`["cfg_pending"]`)** | `CB4RqnRR9juhWCaXAD9jzccFXzfNKCeSMinVUCjEtQKY` |
 | **Cold Protocol Treasury** | `2uXh3Urq31whgR8Qx9MNk5X8KbHkghZsJL6MGHBcZkxg` *(strictly isolated from all hot signers; 48h on-chain timelock queued via tx `3WigJyhx3yGf23TcjKt3MF2U9KxGy2MnwQhBsRNgQerRBU4ZLNEeNuVDz7RT73HcyLUq8F92y9yHe3Rw84SaFx65`, unlocks `2026-12-12T18:45:02Z`)* |
@@ -40,6 +43,11 @@ solana program dump 8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE /tmp/mainnet_in
 head -c 28240 /tmp/mainnet_ingress.so | sha256sum
 sha256sum tests/fixtures/zaplabs_ingress.so
 # Expected: eff357aeff9740d7209d2f7f148cb1c898f63586851cf48bdb694c47b96fdda2
+
+solana program dump DTgiAK6dJPz74xPnQWKNTXoTcwqiqPiEUWufvBNBjghL /tmp/mainnet_crank.so --url mainnet-beta
+head -c 34120 /tmp/mainnet_crank.so | sha256sum
+sha256sum tests/fixtures/zaplabs_crank.so
+# Expected: 4ce5958f06c3a1e30e202d120a8c18ddc4b2e6b34a6ef229a9950d2844a582b2
 ```
 
 To rebuild from source (`program/src/lib.rs`) using the Solana BPF toolchain:
@@ -60,6 +68,7 @@ The test suite executes the **actual compiled mainnet `pump_zap_vault.so` BPF by
 - **Sovereign Lock (`Ix 7: SetVaultLock(1)`):** Only `vault.owner` can flip `vd[139] = 1`; once locked, **all keeper instructions (`Ix 3, 4, 5, 6`) hard-revert in Rust BPF**, while `owner` retains full control at **0% protocol fee**.
 - **Keyless Direct-to-Vault-PDA Ingress:** Demonstrates zero-wallet-connect pre-initialization of `ZAPPOS01` (`Ix 2`), direct user SPL transfer into the off-curve `vault_token_ata` with compromised-keeper theft attempts hard-reverting, direct `MeteoraCpi` deployment, and pre-funded native SOL PDA recovery.
 - **sBPFv3 Keyless Swap Ingress (`ZAPING01`, `tests/program-ingress-litesvm.test.ts`):** Executes compiled `sBPFv3` (`Flags: 0x3`) `zaplabs_ingress.so` + `pump_zap_vault.so` + Jupiter CPI in `LiteSVM`, proving 7 adversarial exploits hard-revert on-chain — including compromised-keeper `min_wsol_out = 1` 50% sandwich attacks (`Custom(1004)` Meteora `LbPair` 93% oracle floor) and fake illiquid pools `< 1.0 SOL` (`Custom(1005)`).
+- **sBPFv3 Permissionless Rule-Verified Crank (`ZAPCRANK01`, `tests/program-crank-litesvm.test.ts`):** Executes compiled `sBPFv3` (`Flags: 0x3`) `zaplabs_crank.so` + `pump_zap_vault.so` + stateful SPL-transferring Meteora fixture in `LiteSVM`, proving random unprivileged wallets can crank rule-compliant atomic `SPLIT_DUAL` and 69-bin `PositionV2`-clamped rebalances while 13 adversarial attacks (drift/cooldown bypass, 1-bin offset mismatch, cost-basis breach, `SpotBalanced` griefing, post-Add short-fill delta, un-removed `PositionV2` shares cooldown hijack, cross-side token injection, non-canonical ATA spoof, and unauthorized `CloseVaultSpec` rent theft) hard-revert in Rust BPF.
 
 ```bash
 bun install --ignore-scripts
@@ -81,10 +90,12 @@ npx @zaplabs/pro lock --vault <VAULT_PDA> --keypair <PATH_TO_KEYPAIR>
 
 # Close and settle 100% of principal + rent directly to owner at 0% protocol fee
 npx @zaplabs/pro close --vault <VAULT_PDA> --keypair <PATH_TO_KEYPAIR>
+# Run a standalone permissionless rebalance crank node directly against Solana RPC
+npx @zaplabs/pro crank --program DTgiAK6dJPz74xPnQWKNTXoTcwqiqPiEUWufvBNBjghL --watch --keypair <PATH_TO_KEYPAIR>
 ```
 
 ---
 
 ## 4. Audit & Architecture Disclosure
 
-Read the full multi-campaign security report — including all **115 verified findings closed (0 open)** and our transparent **Custody & Transit Architecture Disclosure** — in [`audits/SECURITY_AUDIT_REPORT.md`](audits/SECURITY_AUDIT_REPORT.md).
+Read the full multi-campaign security report — including all **126 verified findings closed (0 open)** and our transparent **Custody & Transit Architecture Disclosure** — in [`audits/SECURITY_AUDIT_REPORT.md`](audits/SECURITY_AUDIT_REPORT.md).

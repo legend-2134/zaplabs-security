@@ -1,0 +1,23 @@
+[package]
+name = "zaplabs-crank"
+version = "0.1.0"
+edition = "2021"
+description = "Permissionless sBPFv3 rule-verified rebalance crank (ZAPCRANK01) for ZapLabs ZAPPOS01 vaults"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = []
+no-entrypoint = []
+
+[dependencies]
+pinocchio = "0.8"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = true

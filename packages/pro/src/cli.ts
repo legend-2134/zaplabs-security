@@ -17,6 +17,8 @@ import {
   type ProShapeName,
   type ProStrategyFn,
 } from "./sdk.js";
+import { executePermissionlessCrank, scanCrankableVaults } from "./crank.js";
+import { Connection } from "@solana/web3.js";
 
 function parseBinRange(raw: string): [number, number] {
   const m = raw.trim().match(/^(-?\d+)\.\.(-?\d+)$/);
@@ -224,6 +226,10 @@ COMMANDS:
   claim --vault <vaultPda>
   close --vault <vaultPda>
       Owner-signed 0% fee harvest or full close with frozen-ATA SOL-settlement isolation.
+
+  crank --program <ZAPCRANK01_ID> [--watch] [--interval-ms 5000] [--alt <pubkey>]
+      Permissionless rule-verified cranker (zero ZapLabs API): scans on-chain VaultSpecPDAs
+      and submits ZAPCRANK01 rebalance txs whenever drift & cooldown thresholds are met.
 `);
 }
 
@@ -441,6 +447,69 @@ async function main(): Promise<void> {
     if (typeof flags.vault !== "string") throw new Error("--vault <vaultPda> is required");
     const res = await client.close({ vaultPda: new PublicKey(flags.vault), dryRun });
     console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  if (cmd === "crank") {
+    const programRaw =
+      (typeof flags.program === "string" ? flags.program : process.env.ZAPCRANK_PROGRAM_ID) ?? "";
+    if (!programRaw.trim()) {
+      throw new Error("--program <ZAPCRANK01_PROGRAM_ID> (or ZAPCRANK_PROGRAM_ID env) is required");
+    }
+    if (!ownerKeypair) {
+      throw new Error("--keypair <path> (or SOLANA_KEYPAIR env) is required to submit crank transactions");
+    }
+    const crankProgramId = new PublicKey(programRaw.trim());
+    const watch = Boolean(flags.watch);
+    const intervalMs =
+      typeof flags["interval-ms"] === "string"
+        ? parseFiniteNumber("interval-ms", flags["interval-ms"], { min: 1_000, int: true })
+        : 5_000;
+    const altAddress = typeof flags.alt === "string" ? new PublicKey(flags.alt) : undefined;
+    const conn = new Connection(rpcUrl, "confirmed");
+
+    let stopping = false;
+    const onSignal = () => {
+      stopping = true;
+    };
+    process.on("SIGINT", onSignal);
+    process.on("SIGTERM", onSignal);
+
+    try {
+      do {
+        const candidates = await scanCrankableVaults(conn, crankProgramId);
+        const eligible = candidates.filter((c) => c.eligible);
+        console.log(
+          `[zaplabs-pro crank] Scanned ${candidates.length} VaultSpecPDA(s), ${eligible.length} eligible for permissionless rebalance`
+        );
+        for (const cand of eligible) {
+          try {
+            const res = await executePermissionlessCrank({
+              connection: conn,
+              cranker: ownerKeypair,
+              crankProgramId,
+              candidate: cand,
+              altAddress,
+              dryRun,
+            });
+            console.log(
+              `[zaplabs-pro crank] ${dryRun ? "DRY-RUN" : "CRANKED"} vault=${res.vaultPda} side=${res.sideMode} bins=[${res.minBinId}..${res.maxBinId}] bytes=${res.byteLength} sig=${res.signature ?? "dry-run"}`
+            );
+          } catch (err) {
+            console.error(
+              `[zaplabs-pro crank] Failed on vault ${cand.spec.vaultPda.toBase58()}:`,
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        }
+        if (watch && !stopping) {
+          await new Promise((r) => setTimeout(r, intervalMs));
+        }
+      } while (watch && !stopping);
+    } finally {
+      process.off("SIGINT", onSignal);
+      process.off("SIGTERM", onSignal);
+    }
     return;
   }
 
