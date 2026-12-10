@@ -1,0 +1,56 @@
+{
+  "name": "@zaplabs/pro",
+  "version": "1.2.0",
+  "description": "ZapLabs Sovereign Pro SDK & CLI — Zero-trust direct on-chain Meteora DLMM vault control on immutable Pinocchio v1.2 (BFsp8HhY...)",
+  "license": "MIT",
+  "homepage": "https://zaplabs.io",
+  "keywords": [
+    "solana",
+    "meteora",
+    "dlmm",
+    "zaplabs",
+    "market-making",
+    "liquidity",
+    "defi",
+    "pinocchio",
+    "sovereign-vault"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "zaplabs-pro": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "cli": "bun run src/cli.ts"
+  },
+  "dependencies": {
+    "@meteora-ag/dlmm": "^1.9.14",
+    "@solana/spl-token": "^0.4.9",
+    "@solana/web3.js": "^1.98.0",
+    "bn.js": "^5.2.1",
+    "bs58": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/bn.js": "^5.2.0",
+    "@types/bun": "latest",
+    "typescript": "^5.7.3"
+  }
+}
