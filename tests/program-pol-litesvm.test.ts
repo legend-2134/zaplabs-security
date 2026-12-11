@@ -34,6 +34,13 @@ const POL_SO = [join(ROOT, "tests/fixtures/zaplabs_pol.so"), join(ROOT, "program
   .find((p) => existsSync(p)) ?? join(ROOT, "tests/fixtures/zaplabs_pol.so");
 const MOCK_SO = join(ROOT, "tests/fixtures/mock_meteora_pol.so");
 
+/** Account data of an account that must exist (throws otherwise, so a missing account fails loudly). */
+function accData(svm: LiteSVM, key: PublicKey): Uint8Array {
+  const a = svm.getAccount(addr(key));
+  if (!a.exists) throw new Error(`account ${key.toBase58()} does not exist`);
+  return a.data;
+}
+
 const POL_ID = Keypair.generate().publicKey;
 const METEORA = new PublicKey("LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo");
 const EVENT_AUTHORITY = new PublicKey("D1ZN9Wj1fRSUQfCjhvnu1hqDMT7hzjzBBpi12nVniYD6");
@@ -333,7 +340,7 @@ const compoundIx = (w: World, p: Pool, o: Overrides = {}) =>
   new TransactionInstruction({ programId: POL_ID, keys: commonKeys(w, p, o), data: Buffer.from([3]) });
 
 function poolState(w: World, p: Pool) {
-  const d = Buffer.from(w.svm.getAccount(addr(p.pool))!.data);
+  const d = Buffer.from(accData(w.svm, p.pool));
   return {
     params: d.subarray(0, 218).toString("hex"),
     ewmaQ16: d.readBigInt64LE(224),
@@ -347,7 +354,7 @@ function poolState(w: World, p: Pool) {
   };
 }
 function positionState(w: World, p: Pool) {
-  const d = Buffer.from(w.svm.getAccount(addr(p.position))!.data);
+  const d = Buffer.from(accData(w.svm, p.position));
   return { depX: d.readBigUInt64LE(72), depY: d.readBigUInt64LE(80), addMin: d.readInt32LE(88), addMax: d.readInt32LE(92), adds: d.readUInt32LE(96), lo: d.readInt32LE(7912), hi: d.readInt32LE(7916) };
 }
 
@@ -391,8 +398,7 @@ describe("ZAPPOL01 compiled sBPFv3 in LiteSVM", () => {
     expect([pos.depX, pos.depY]).toEqual([1_000_000n, 2_000_000n]);
     expect(w.bal(pool.ataX)).toBe(0n);
     expect(w.bal(pool.ataY)).toBe(0n);
-    const posAcc = w.svm.getAccount(addr(pool.position))!;
-    expect(Buffer.from(posAcc.data).subarray(40, 72).equals(pool.pool.toBuffer())).toBe(true);
+    expect(Buffer.from(accData(w.svm, pool.position)).subarray(40, 72).equals(pool.pool.toBuffer())).toBe(true);
   });
 
   test("1,000x single-block flash wick: same-slot observe reverts, one later observation moves the EWMA <= max_step_bins", () => {
@@ -529,7 +535,7 @@ describe("ZAPPOL01 compiled sBPFv3 in LiteSVM", () => {
 
     // Fake LbPair: identical bytes, owned by the attacker instead of Meteora.
     const fakeLb = Keypair.generate().publicKey;
-    w.svm.setAccount({ address: addr(fakeLb), lamports: 10_000_000n as Lamports, data: new Uint8Array(w.svm.getAccount(addr(w.lbPair))!.data), programAddress: addr(w.attacker.publicKey), executable: false, space: 904n });
+    w.svm.setAccount({ address: addr(fakeLb), lamports: 10_000_000n as Lamports, data: new Uint8Array(accData(w.svm, w.lbPair)), programAddress: addr(w.attacker.publicKey), executable: false, space: 904n });
     {
       const posKp3 = Keypair.generate();
       const [p3] = PublicKey.findProgramAddressSync([Buffer.from("zappol"), fakeLb.toBuffer(), posKp3.publicKey.toBuffer()], POL_ID);
@@ -561,7 +567,7 @@ describe("ZAPPOL01 compiled sBPFv3 in LiteSVM", () => {
     );
     const fakeMint = Keypair.generate();
     const fakePool = Keypair.generate().publicKey;
-    w.svm.setAccount({ address: addr(fakePool), lamports: 10_000_000n as Lamports, data: new Uint8Array(w.svm.getAccount(addr(pool.pool))!.data), programAddress: addr(POL_ID), executable: false, space: 280n });
+    w.svm.setAccount({ address: addr(fakePool), lamports: 10_000_000n as Lamports, data: new Uint8Array(accData(w.svm, pool.pool)), programAddress: addr(POL_ID), executable: false, space: 280n });
     const notMeteoraBin = Keypair.generate().publicKey;
     w.svm.setAccount({ address: addr(notMeteoraBin), lamports: 10_000_000n as Lamports, data: new Uint8Array(64), programAddress: addr(w.attacker.publicKey), executable: false, space: 64n });
 
