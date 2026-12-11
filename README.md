@@ -1,5 +1,7 @@
 # ZapLabs — Public Security & On-Chain Verification
 
+[![Lean 4 proofs](https://github.com/legend-2134/zaplabs-security/actions/workflows/lean-verify.yml/badge.svg)](https://github.com/legend-2134/zaplabs-security/actions/workflows/lean-verify.yml)
+
 This repository contains the exact immutable Solana on-chain program source (`program/src/lib.rs`), compiled mainnet BPF bytecode verification instructions, the zero-trust Sovereign CLI & 48-byte strategy auditor (`packages/pro/`), standalone `LiteSVM` exploit-reversion proofs (`tests/`), and the complete security audit disclosure ledger (`audits/SECURITY_AUDIT_REPORT.md`) for **ZapLabs** ([zaplabs.io](https://zaplabs.io)).
 
 ---
@@ -18,8 +20,9 @@ This repository contains the exact immutable Solana on-chain program source (`pr
 | **`ZAPCRANK01` `crank_signer` PDA (`keeper_2` target)** | `F92vCGwjxJRvnqZnbxShTyHd2CnWRuD6VTDQpwk5aoqU` (bump `255`) |
 | **`ZAPCRANK01` Upgrade Authority** | **Temporary soak authority (`G2doa6eXEGmRBz3ghjZWay7oLGfi6h9qeVNY95Z19Hqq`)** — in 48h timelock soak window pending Monday `--final` burn immediately after live mainnet `keeper_2` activation & crank proof *(core custody programs `ZAPPOS01` and `ZAPING01` remain permanently `Upgrade Authority: none`)* |
 | **On-Chain `Config` PDA (`["cfg"]`)** | `9SQR22rk728iuWGdteeGsoFCSa51jQcYCGti9Z82zS8d` |
-| **Pending 48h Timelock PDA (`["cfg_pending"]`)** | `CB4RqnRR9juhWCaXAD9jzccFXzfNKCeSMinVUCjEtQKY` |
-| **Cold Protocol Treasury** | `2uXh3Urq31whgR8Qx9MNk5X8KbHkghZsJL6MGHBcZkxg` *(strictly isolated from all hot signers; 48h on-chain timelock queued via tx `3WigJyhx3yGf23TcjKt3MF2U9KxGy2MnwQhBsRNgQerRBU4ZLNEeNuVDz7RT73HcyLUq8F92y9yHe3Rw84SaFx65`, unlocks `2026-12-12T18:45:02Z`)* |
+| **Pending 48h Timelock PDA (`["cfg_pending"]`)** | `CB4RqnRR9juhWCaXAD9jzccFXzfNKCeSMinVUCjEtQKY` — queued by `ProposeConfigUpdate` (Ix 8) tx `2xTgZHS4DdGseDv4nYS2WH9TrXcyWPE4rAjGTa2qxRvV6ZkBFfAd8eoG2tLPsJpthnGRZngSx5LV99VfgPCqx3rk` (Slot `479964354`, `2026-12-10T22:17:29Z`; supersedes earlier proposal tx `3WigJyhx...`). Executable from `2026-12-12T22:17:29Z` (`executable_after = 1797113849`), expires `2026-12-19T22:17:29Z`, nonce `1`. Applies atomically: `treasury -> 2uXh3Urq...`, `fee_bps -> 10`, `keeper_2 -> F92vCGwj...` (crank PDA). |
+| **Cold Protocol Treasury** | `2uXh3Urq31whgR8Qx9MNk5X8KbHkghZsJL6MGHBcZkxg` *(strictly isolated from all hot signers; becomes `config.treasury` when the pending proposal above executes, earliest `2026-12-12T22:17:29Z`; pre-seeded rent-exempt with 0.005 SOL)* |
+| **Protocol Fee (disclosure)** | Live `fee_bps = 0` today. The queued proposal sets `fee_bps = 10` (**0.10%**), charged **only** when a keeper settles SOL from a vault (`SettleSolToOwner`, Ix 4), on the distributable lamports excluding the vault's rent reserve. Owner-signed (sovereign) exits always pay **0%** and the on-chain hard cap is 200 bps; both, and the exact owner/fee split, are machine-checked in Lean 4 (`formal/`). Token sweeps (Ix 5) carry no fee: they transfer the full amount to the owner's token account. |
 | **Live App & Strategy Forge** | [https://zaplabs.io/forge](https://zaplabs.io/forge) · [https://zaplabs.io/track](https://zaplabs.io/track) |
 
 ---
@@ -99,3 +102,22 @@ npx @zaplabs/pro crank --program DTgiAK6dJPz74xPnQWKNTXoTcwqiqPiEUWufvBNBjghL --
 ## 4. Audit & Architecture Disclosure
 
 Read the full multi-campaign security report — including all **126 verified findings closed (0 open)** and our transparent **Custody & Transit Architecture Disclosure** — in [`audits/SECURITY_AUDIT_REPORT.md`](audits/SECURITY_AUDIT_REPORT.md).
+
+---
+
+## 5. Formal Verification (Lean 4)
+
+[`formal/`](formal/) contains 45 kernel-checked Lean 4 theorems (pure Lean `v4.36.0`, no Mathlib, **0 `sorry`, 0 `admit`, 0 custom axioms**) about faithful models of the three programs' arithmetic and authorization logic, each definition annotated with its Rust source lines:
+
+- **`ZAPPOS01`**: owner-only value conservation (`owner + fee = distributable`, fee `<= 2%`, no overflow), fee-free sovereign exit, treasury rent-floor safety, the 48h timelock cannot be bypassed, an instant `UpdateConfig` invalidates any pending proposal, and the instant path cannot raise fees, move the treasury or add keepers.
+- **`ZAPING01`**: the 1.0 SOL reserve-depth check, the 93% oracle floor for canonical and inverted pools, and `Fp64` normalization (Q64 `mul`/`pow` never overflow `u128`).
+- **`ZAPCRANK01`**: envelope and cost-floor clamping, drift and cooldown gates, ImBalanced-only strategies and the `>= 98%` deployment check.
+
+Anyone can reproduce the proofs in one command (about 6 s once the toolchain is installed):
+
+```bash
+curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+cd formal && ./audit.sh
+```
+
+`./diff/run.sh` additionally compiles the verbatim Rust functions extracted from `program*/src/lib.rs` and compares them with the Lean models on 70,677 boundary vectors (0 mismatches). See [`formal/README.md`](formal/README.md) for every theorem, the modelling assumptions, and three places where the code is stricter or narrower than its informal description.

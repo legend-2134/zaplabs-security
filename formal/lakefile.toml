@@ -1,0 +1,14 @@
+name = "zaplabs-formal"
+version = "0.1.0"
+defaultTargets = ["ZapLabs", "verify-vectors"]
+
+[leanOptions]
+autoImplicit = false
+warningAsError = true
+
+[[lean_lib]]
+name = "ZapLabs"
+
+[[lean_exe]]
+name = "verify-vectors"
+root = "VerifyVectors"
