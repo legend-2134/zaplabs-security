@@ -138,7 +138,7 @@ cd formal && ./audit.sh
 
 Each score is `proven`, `partial`, `not_met` or `not_applicable`, and cites the Lean theorems it rests on, with a note on what is *not* covered. Today only `ZAPPOL01` (staged, not deployed) is `proven` on all four; the deployed programs are scored as they are, including `not_met` where they have an admin key, an upgrade authority, or read a same-transaction price.
 
-[`verify-directory.sh`](verify-directory.sh) recomputes every checkable field: binary size, SHA-256 and sBPF ELF flags, the exact theorem list of each Lean module, that every cited theorem exists, the differential vector count per program, the LiteSVM test and assertion counts, and with `--onchain` the mainnet upgrade authority and the SHA-256 of the deployed bytecode. Open bounty slots (breaker and prover) are listed in the registry; no reward amounts have been set yet.
+[`verify-directory.sh`](verify-directory.sh) recomputes every checkable field: binary size, SHA-256 and sBPF ELF flags, the exact theorem list of each Lean module, that every cited theorem exists, the differential vector count per program, the LiteSVM test and assertion counts, and with `--onchain` the mainnet upgrade authority and the SHA-256 of the deployed bytecode. Open bounty slots and their rewards are listed in the registry: prover slots pay 1.5 SOL for a merged PR that passes the Lean 4 CI with 0 sorry; breaker slots pay 5 SOL for a reproducible LiteSVM exploit PoC against the staged ZAPPOL01, and the live canary vault balance plus 5 SOL for a deterministic LiteSVM PoC against a live program.
 
 Replay everything (Lean proofs, differential test, LiteSVM suites, directory incl. mainnet):
 

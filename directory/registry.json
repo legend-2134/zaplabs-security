@@ -145,17 +145,17 @@
     }
   ],
   "bounties": {
-    "reward_note": "No reward amounts have been set yet. Slots list open problems; report findings as a GitHub security advisory on the repository.",
+    "reward_note": "Rewards are listed per slot. Breaker payouts need a deterministic, reproducible LiteSVM proof of concept; prover payouts need a merged pull request that passes the Lean 4 CI with 0 sorry. Report findings privately as a GitHub security advisory.",
     "channel": "https://github.com/legend-2134/zaplabs-security/security/advisories/new",
     "slots": [
-      {"id": "B-1", "kind": "breaker", "program": "ZAPPOL01", "status": "open", "reward": null, "task": "Show value extraction by holding a price across several observations (the known multi-slot EWMA steering limit of S3) on a realistic pool depth."},
-      {"id": "B-2", "kind": "breaker", "program": "ZAPPOL01", "status": "open", "reward": null, "task": "Find any account list that passes the binding checks against real Meteora DLMM on a mainnet fork and moves pool tokens outside the pool ATAs and LbPair reserves."},
-      {"id": "B-3", "kind": "breaker", "program": "ZAPCRANK01", "status": "open", "reward": null, "task": "Profit from a single-slot price move that meets the drift trigger and forces a crank."},
-      {"id": "B-4", "kind": "breaker", "program": "ZAPING01", "status": "open", "reward": null, "task": "Move the pool's active bin inside the swap transaction to push a deposit through the 93% floor at a loss."},
-      {"id": "P-1", "kind": "prover", "program": "ZAPPOS01", "status": "open", "reward": null, "task": "Extend S1 past settlement: model the Meteora open and close CPIs and prove the token endpoints."},
-      {"id": "P-2", "kind": "prover", "program": "ZAPING01", "status": "open", "reward": null, "task": "State and prove Config immutability after init (S2) from a model of all three instructions."},
-      {"id": "P-3", "kind": "prover", "program": "ZAPCRANK01", "status": "open", "reward": null, "task": "Prove S1 for the crank with an account-binding and CPI model like the ZAPPOL01 one."},
-      {"id": "P-4", "kind": "prover", "program": "ZAPPOL01", "status": "open", "reward": null, "task": "Remove S1's reserve-distinctness assumption by modelling PDA and ATA derivation."}
+      {"id": "B-1", "kind": "breaker", "program": "ZAPPOL01", "status": "open", "reward": "5 SOL (reproducible LiteSVM exploit PoC pre-deploy)", "task": "Show value extraction by holding a price across several observations (the known multi-slot EWMA steering limit of S3) on a realistic pool depth."},
+      {"id": "B-2", "kind": "breaker", "program": "ZAPPOL01", "status": "open", "reward": "5 SOL (reproducible LiteSVM exploit PoC pre-deploy)", "task": "Find any account list that passes the binding checks against real Meteora DLMM on a mainnet fork and moves pool tokens outside the pool ATAs and LbPair reserves."},
+      {"id": "B-3", "kind": "breaker", "program": "ZAPCRANK01", "status": "open", "reward": "Live Canary Vault Balance (100% on-chain capture) + 5 SOL deterministic LiteSVM PoC", "task": "Profit from a single-slot price move that meets the drift trigger and forces a crank."},
+      {"id": "B-4", "kind": "breaker", "program": "ZAPING01", "status": "open", "reward": "Live Canary Vault Balance (100% on-chain capture) + 5 SOL deterministic LiteSVM PoC", "task": "Move the pool's active bin inside the swap transaction to push a deposit through the 93% floor at a loss."},
+      {"id": "P-1", "kind": "prover", "program": "ZAPPOS01", "status": "open", "reward": "1.5 SOL (merged PR passing Lean 4 CI, 0 sorry)", "task": "Extend S1 past settlement: model the Meteora open and close CPIs and prove the token endpoints."},
+      {"id": "P-2", "kind": "prover", "program": "ZAPING01", "status": "open", "reward": "1.5 SOL (merged PR passing Lean 4 CI, 0 sorry)", "task": "State and prove Config immutability after init (S2) from a model of all three instructions."},
+      {"id": "P-3", "kind": "prover", "program": "ZAPCRANK01", "status": "open", "reward": "1.5 SOL (merged PR passing Lean 4 CI, 0 sorry)", "task": "Prove S1 for the crank with an account-binding and CPI model like the ZAPPOL01 one."},
+      {"id": "P-4", "kind": "prover", "program": "ZAPPOL01", "status": "open", "reward": "1.5 SOL (merged PR passing Lean 4 CI, 0 sorry)", "task": "Remove S1's reserve-distinctness assumption by modelling PDA and ATA derivation."}
     ]
   }
 }
