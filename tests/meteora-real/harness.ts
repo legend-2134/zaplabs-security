@@ -5,20 +5,29 @@
  * SDK's own PDA helpers, so nothing about Meteora's account model is hand-written here. Prices move only by real
  * swaps through the real program.
  */
-import { existsSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join, resolve } from "path";
 import { BorshCoder, type Idl } from "@coral-xyz/anchor";
 import BN from "bn.js";
-import { IDL, deriveBinArray, deriveCustomizablePermissionlessLbPair, deriveEventAuthority, deriveOracle, deriveReserve } from "@meteora-ag/dlmm";
+import {
+  IDL,
+  deriveBinArray,
+  deriveBinArrayBitmapExtension,
+  deriveCustomizablePermissionlessLbPair,
+  deriveEventAuthority,
+  deriveOracle,
+  deriveReserve,
+} from "@meteora-ag/dlmm";
 import { Clock, FailedTransactionMetadata, LiteSVM, TransactionMetadata } from "litesvm";
 import type { Address, Lamports } from "@solana/kit";
 import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import {
   MINT_SIZE,
+  NATIVE_MINT,
   TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotentInstruction,
   createInitializeMintInstruction,
-  createMintToInstruction,
+  createSyncNativeInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 
@@ -60,6 +69,21 @@ export function logsOf(res: Res): string[] {
 export const binArrayIndex = (bin: number) => Math.floor(bin / BINS_PER_ARRAY);
 export const binArrayPda = (lbPair: PublicKey, index: number) => deriveBinArray(lbPair, new BN(index), METEORA)[0];
 
+/** Meteora's `emit_cpi!` events from a transaction's inner instructions (8-byte event-ix tag, then the event). */
+const EVENT_IX_TAG = Buffer.from("e445a52e51cb9a1d", "hex");
+export function meteoraEvents(res: TransactionMetadata): { name: string; data: Record<string, unknown> }[] {
+  const out: { name: string; data: Record<string, unknown> }[] = [];
+  for (const group of res.innerInstructions()) {
+    for (const ii of group) {
+      const d = Buffer.from(ii.instruction().data());
+      if (d.length < 16 || !d.subarray(0, 8).equals(EVENT_IX_TAG)) continue;
+      const ev = coder.events.decode(d.subarray(8).toString("base64"));
+      if (ev) out.push(ev as { name: string; data: Record<string, unknown> });
+    }
+  }
+  return out;
+}
+
 /** A Meteora instruction from the IDL: `accounts` in IDL order as [pubkey, writable, signer]. */
 export function meteoraIx(name: string, args: Record<string, unknown>, accounts: [PublicKey, boolean, boolean][], rest: PublicKey[] = []) {
   return new TransactionInstruction({
@@ -77,6 +101,11 @@ export interface RealWorld {
   payer: Keypair;
   mintX: PublicKey;
   mintY: PublicKey;
+  /** Token program of each mint (SPL Token or Token-2022). */
+  tpX: PublicKey;
+  tpY: PublicKey;
+  /** BinArrayBitmapExtension PDA when the pair has one, else the Meteora program id (Anchor's None). */
+  bitmap: PublicKey;
   lbPair: PublicKey;
   reserveX: PublicKey;
   reserveY: PublicKey;
@@ -88,12 +117,85 @@ export interface RealWorld {
   activeId: () => number;
   warp: (slots: bigint, secs: bigint) => void;
   bal: (ta: PublicKey) => bigint;
+  /** Creates `owner`'s ATA (real ATA program) and credits `amount`: wrapped SOL via lamports + SyncNative,
+   * any other mint by raising the token account's amount (mint authorities of cloned mainnet mints are not ours). */
   mintTo: (mint: PublicKey, owner: PublicKey, amount: bigint) => PublicKey;
 }
 
-export function realWorld(polId: PublicKey, polSo: string, opts: { active?: number; binStep?: number } = {}): RealWorld {
+/** Shared world plumbing once the pair exists. */
+function finishWorld(
+  svm: LiteSVM,
+  payer: Keypair,
+  f: { mintX: PublicKey; mintY: PublicKey; tpX: PublicKey; tpY: PublicKey; lbPair: PublicKey; reserveX: PublicKey; reserveY: PublicKey; oracle: PublicKey; bitmap: PublicKey; binStep: number },
+): RealWorld {
+  const binArraysFor = (lo: number, hi: number) => {
+    const out: PublicKey[] = [];
+    for (let i = binArrayIndex(lo); i <= binArrayIndex(hi); i++) out.push(binArrayPda(f.lbPair, i));
+    return out;
+  };
+  const ensureBinArrays = (lo: number, hi: number) => {
+    for (let i = binArrayIndex(lo); i <= binArrayIndex(hi); i++) {
+      const ba = binArrayPda(f.lbPair, i);
+      if (svm.getAccount(addr(ba)).exists) continue;
+      ok(
+        send(svm, [meteoraIx("initialize_bin_array", { index: new BN(i) }, [[f.lbPair, false, false], [ba, true, false], [payer.publicKey, true, true], [SystemProgram.programId, false, false]])], payer),
+        `initialize_bin_array ${i}`,
+      );
+    }
+    return binArraysFor(lo, hi);
+  };
+  return {
+    svm,
+    payer,
+    ...f,
+    ensureBinArrays,
+    binArraysFor,
+    activeId: () => {
+      const a = svm.getAccount(addr(f.lbPair));
+      if (!a.exists) throw new Error("lb pair missing");
+      return Buffer.from(a.data).readInt32LE(76);
+    },
+    warp: (slots, secs) => {
+      const c = svm.getClock();
+      svm.setClock(new Clock(c.slot + slots, c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, c.unixTimestamp + secs));
+    },
+    bal: (ta) => {
+      const a = svm.getAccount(addr(ta));
+      return a.exists ? Buffer.from(a.data).readBigUInt64LE(64) : 0n;
+    },
+    mintTo: makeFund(svm, payer, (m) => (m.equals(f.mintX) ? f.tpX : f.tpY)),
+  };
+}
+
+function makeFund(svm: LiteSVM, payer: Keypair, tpOf: (mint: PublicKey) => PublicKey) {
+  return (mint: PublicKey, owner: PublicKey, amount: bigint) => {
+    const tp = tpOf(mint);
+    const ata = getAssociatedTokenAddressSync(mint, owner, true, tp);
+    const ixs: TransactionInstruction[] = [createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, ata, owner, mint, tp)];
+    if (amount > 0n && mint.equals(NATIVE_MINT)) {
+      ixs.push(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: ata, lamports: amount }), createSyncNativeInstruction(ata, tp));
+    }
+    ok(send(svm, ixs, payer), "fund");
+    if (amount > 0n && !mint.equals(NATIVE_MINT)) {
+      const a = svm.getAccount(addr(ata));
+      if (!a.exists) throw new Error("ATA missing");
+      const d = Buffer.from(a.data);
+      d.writeBigUInt64LE(d.readBigUInt64LE(64) + amount, 64);
+      svm.setAccount({ ...a, data: new Uint8Array(d) });
+    }
+    return ata;
+  };
+}
+
+export function realWorld(
+  polId: PublicKey,
+  polSo: string,
+  opts: { active?: number; binStep?: number; tpX?: PublicKey; bitmapExtension?: boolean } = {},
+): RealWorld {
   const active = opts.active ?? 0;
   const binStep = opts.binStep ?? 100;
+  const tpX = opts.tpX ?? TOKEN_PROGRAM_ID;
+  const tpY = TOKEN_PROGRAM_ID;
   const svm = new LiteSVM();
   svm.addProgramFromFile(addr(polId), polSo);
   svm.addProgramFromFile(addr(METEORA), METEORA_SO);
@@ -110,10 +212,10 @@ export function realWorld(polId: PublicKey, polSo: string, opts: { active?: numb
     send(
       svm,
       [
-        SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: kx.publicKey, lamports: mintRent, space: MINT_SIZE, programId: TOKEN_PROGRAM_ID }),
-        createInitializeMintInstruction(kx.publicKey, 6, payer.publicKey, null),
-        SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: ky.publicKey, lamports: mintRent, space: MINT_SIZE, programId: TOKEN_PROGRAM_ID }),
-        createInitializeMintInstruction(ky.publicKey, 9, payer.publicKey, null),
+        SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: kx.publicKey, lamports: mintRent, space: MINT_SIZE, programId: tpX }),
+        createInitializeMintInstruction(kx.publicKey, 6, payer.publicKey, null, tpX),
+        SystemProgram.createAccount({ fromPubkey: payer.publicKey, newAccountPubkey: ky.publicKey, lamports: mintRent, space: MINT_SIZE, programId: tpY }),
+        createInitializeMintInstruction(ky.publicKey, 9, payer.publicKey, null, tpY),
       ],
       payer,
       [payer, kx, ky],
@@ -122,15 +224,7 @@ export function realWorld(polId: PublicKey, polSo: string, opts: { active?: numb
   );
   const mintX = kx.publicKey;
   const mintY = ky.publicKey;
-
-  const mintTo = (mint: PublicKey, owner: PublicKey, amount: bigint) => {
-    const ata = getAssociatedTokenAddressSync(mint, owner, true);
-    ok(
-      send(svm, [createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, ata, owner, mint), ...(amount > 0n ? [createMintToInstruction(mint, ata, payer.publicKey, amount)] : [])], payer),
-      "mintTo",
-    );
-    return ata;
-  };
+  const mintTo = makeFund(svm, payer, (m) => (m.equals(mintX) ? tpX : tpY));
   const payerX = mintTo(mintX, payer.publicKey, 1n);
   const payerY = mintTo(mintY, payer.publicKey, 1n);
 
@@ -138,6 +232,8 @@ export function realWorld(polId: PublicKey, polSo: string, opts: { active?: numb
   const [reserveX] = deriveReserve(mintX, lbPair, METEORA);
   const [reserveY] = deriveReserve(mintY, lbPair, METEORA);
   const [oracle] = deriveOracle(lbPair, METEORA);
+  const [ext] = deriveBinArrayBitmapExtension(lbPair, METEORA);
+  const bitmap = opts.bitmapExtension ? ext : METEORA;
   ok(
     send(
       svm,
@@ -161,7 +257,7 @@ export function realWorld(polId: PublicKey, polSo: string, opts: { active?: numb
           },
           [
             [lbPair, true, false],
-            [METEORA, false, false], // bin_array_bitmap_extension: None
+            [bitmap, !bitmap.equals(METEORA), false], // bin_array_bitmap_extension (Meteora id = None)
             [mintX, false, false],
             [mintY, false, false],
             [reserveX, true, false],
@@ -171,8 +267,8 @@ export function realWorld(polId: PublicKey, polSo: string, opts: { active?: numb
             [payer.publicKey, true, true],
             [METEORA, false, false], // token_badge_x: None
             [METEORA, false, false], // token_badge_y: None
-            [TOKEN_PROGRAM_ID, false, false],
-            [TOKEN_PROGRAM_ID, false, false],
+            [tpX, false, false],
+            [tpY, false, false],
             [SystemProgram.programId, false, false],
             [payerY, false, false],
             [EVENT_AUTHORITY, false, false],
@@ -185,50 +281,47 @@ export function realWorld(polId: PublicKey, polSo: string, opts: { active?: numb
     "initialize_customizable_permissionless_lb_pair2",
   );
 
-  const binArraysFor = (lo: number, hi: number) => {
-    const out: PublicKey[] = [];
-    for (let i = binArrayIndex(lo); i <= binArrayIndex(hi); i++) out.push(binArrayPda(lbPair, i));
-    return out;
-  };
-  const ensureBinArrays = (lo: number, hi: number) => {
-    for (let i = binArrayIndex(lo); i <= binArrayIndex(hi); i++) {
-      const ba = binArrayPda(lbPair, i);
-      if (svm.getAccount(addr(ba)).exists) continue;
-      ok(
-        send(svm, [meteoraIx("initialize_bin_array", { index: new BN(i) }, [[lbPair, false, false], [ba, true, false], [payer.publicKey, true, true], [SystemProgram.programId, false, false]])], payer),
-        `initialize_bin_array ${i}`,
-      );
-    }
-    return binArraysFor(lo, hi);
-  };
+  if (opts.bitmapExtension && !svm.getAccount(addr(ext)).exists) {
+    ok(send(svm, [meteoraIx("initialize_bin_array_bitmap_extension", {}, [[lbPair, false, false], [ext, true, false], [payer.publicKey, true, true], [SystemProgram.programId, false, false], [RENT, false, false]])], payer), "bitmap extension");
+  }
+  return finishWorld(svm, payer, { mintX, mintY, tpX, tpY, lbPair, reserveX, reserveY, oracle, bitmap, binStep });
+}
 
-  return {
-    svm,
-    payer,
-    mintX,
-    mintY,
-    lbPair,
-    reserveX,
-    reserveY,
-    oracle,
-    binStep,
-    ensureBinArrays,
-    binArraysFor,
-    activeId: () => {
-      const a = svm.getAccount(addr(lbPair));
-      if (!a.exists) throw new Error("lb pair missing");
-      return Buffer.from(a.data).readInt32LE(76);
-    },
-    warp: (slots, secs) => {
-      const c = svm.getClock();
-      svm.setClock(new Clock(c.slot + slots, c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, c.unixTimestamp + secs));
-    },
-    bal: (ta) => {
-      const a = svm.getAccount(addr(ta));
-      return a.exists ? Buffer.from(a.data).readBigUInt64LE(64) : 0n;
-    },
-    mintTo,
+/** One account of a mainnet snapshot (see scripts/dump-mainnet-pool.ts). */
+interface SnapAccount { pubkey: string; owner: string; lamports: number; executable: boolean; data: string }
+export interface PoolSnapshot { name: string; lbPair: string; slot: number; unixTimestamp: number; accounts: SnapAccount[] }
+
+/** A live mainnet pair, cloned account-for-account at one slot, with the clock set to that slot's time. */
+export function clonedWorld(polId: PublicKey, polSo: string, snapshotPath: string): RealWorld & { snapshot: PoolSnapshot } {
+  const snap = JSON.parse(readFileSync(snapshotPath, "utf8")) as PoolSnapshot;
+  const svm = new LiteSVM();
+  svm.addProgramFromFile(addr(polId), polSo);
+  svm.addProgramFromFile(addr(METEORA), METEORA_SO);
+  for (const a of snap.accounts) {
+    const data = new Uint8Array(Buffer.from(a.data, "base64"));
+    svm.setAccount({ address: a.pubkey as Address, lamports: BigInt(a.lamports) as Lamports, data, programAddress: a.owner as Address, executable: a.executable, space: BigInt(data.length) } as never);
+  }
+  const c0 = svm.getClock();
+  svm.setClock(new Clock(BigInt(snap.slot), c0.epochStartTimestamp, c0.epoch, c0.leaderScheduleEpoch, BigInt(snap.unixTimestamp)));
+  const payer = Keypair.generate();
+  svm.airdrop(addr(payer.publicKey), 1_000_000_000_000n as Lamports);
+  const lbPair = new PublicKey(snap.lbPair);
+  const lb = svm.getAccount(addr(lbPair));
+  if (!lb.exists) throw new Error("snapshot has no LbPair");
+  const d = Buffer.from(lb.data);
+  const key = (o: number) => new PublicKey(d.subarray(o, o + 32));
+  const mintX = key(88), mintY = key(120);
+  const owner = (pk: PublicKey) => {
+    const a = svm.getAccount(addr(pk));
+    if (!a.exists) throw new Error(`snapshot misses ${pk.toBase58()}`);
+    return new PublicKey(a.programAddress);
   };
+  const [ext] = deriveBinArrayBitmapExtension(lbPair, METEORA);
+  const w = finishWorld(svm, payer, {
+    mintX, mintY, tpX: owner(mintX), tpY: owner(mintY), lbPair, reserveX: key(152), reserveY: key(184),
+    oracle: deriveOracle(lbPair, METEORA)[0], bitmap: svm.getAccount(addr(ext)).exists ? ext : METEORA, binStep: d.readUInt16LE(80),
+  });
+  return { ...w, snapshot: snap };
 }
 
 /** A real swap through Meteora (moves the active bin). `xForY`: sell X for Y (price down). */
@@ -254,7 +347,7 @@ export function swap(w: RealWorld, trader: Keypair, amountIn: bigint, xForY: boo
         { amount_in: new BN(amountIn.toString()), min_amount_out: new BN(0), remaining_accounts_info: { slices: [] } },
         [
           [w.lbPair, true, false],
-          [METEORA, false, false],
+          [w.bitmap, !w.bitmap.equals(METEORA), false],
           [w.reserveX, true, false],
           [w.reserveY, true, false],
           [ataIn, true, false],
@@ -264,8 +357,8 @@ export function swap(w: RealWorld, trader: Keypair, amountIn: bigint, xForY: boo
           [w.oracle, true, false],
           [METEORA, false, false],
           [trader.publicKey, false, true],
-          [TOKEN_PROGRAM_ID, false, false],
-          [TOKEN_PROGRAM_ID, false, false],
+          [w.tpX, false, false],
+          [w.tpY, false, false],
           [MEMO, false, false],
           [EVENT_AUTHORITY, false, false],
           [METEORA, false, false],
@@ -324,7 +417,7 @@ export function addLp(
           [
             [pos.publicKey, true, false],
             [w.lbPair, true, false],
-            [METEORA, false, false],
+            [w.bitmap, !w.bitmap.equals(METEORA), false],
             [ataX, true, false],
             [ataY, true, false],
             [w.reserveX, true, false],
@@ -332,8 +425,8 @@ export function addLp(
             [w.mintX, false, false],
             [w.mintY, false, false],
             [owner.publicKey, false, true],
-            [TOKEN_PROGRAM_ID, false, false],
-            [TOKEN_PROGRAM_ID, false, false],
+            [w.tpX, false, false],
+            [w.tpY, false, false],
             [EVENT_AUTHORITY, false, false],
             [METEORA, false, false],
           ],
