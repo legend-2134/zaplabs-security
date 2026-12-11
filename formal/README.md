@@ -1,6 +1,6 @@
 # ZapLabs formal verification (Lean 4)
 
-Machine-checked proofs about the arithmetic and authorization logic of the three ZapLabs Solana
+Machine-checked proofs about the arithmetic and authorization logic of the four ZapLabs Solana
 programs, written in pure Lean 4 `v4.36.0` (no Mathlib). The proofs are kernel-checked; the axiom
 audit shows no `sorry`, no `admit`, no custom axiom and no `native_decide`.
 
@@ -9,6 +9,7 @@ audit shows no `sorry`, no `admit`, no custom axiom and no `native_decide`.
 | `ZAPPOS01` vault (immutable) | `BFsp8HhY7QvnVm9kpCgvBeJ4VmGXhxCjzbehcq22NEws` | `program/src/lib.rs` | `ZapLabs/Vault.lean` |
 | `ZAPING01` swap ingress (immutable) | `8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE` | `program-ingress/src/lib.rs` | `ZapLabs/IngressOracle.lean` |
 | `ZAPCRANK01` permissionless crank | `DTgiAK6dJPz74xPnQWKNTXoTcwqiqPiEUWufvBNBjghL` | `program-crank/src/lib.rs` | `ZapLabs/Crank.lean` |
+| `ZAPPOL01` zero-admin autonomous LP | not deployed (staged binary only) | `program-pol/src/lib.rs` | `ZapLabs/PolAutonomous.lean` |
 
 ## Reproduce (one command)
 
@@ -25,20 +26,23 @@ no Lean source contains `sorry`/`admit`/`axiom`, and every theorem's `#print axi
 ## How the models correspond to the Rust
 
 * Every Lean definition carries the Rust file and line numbers it transcribes (sources as of
-  private-repo commit `7eda7ff`, byte-identical to `program*/src/lib.rs` in `zaplabs-security`).
+  private-repo commit `7eda7ff` for the three deployed programs, byte-identical to `program*/src/lib.rs` in `zaplabs-security`).
 * Rust integers are modelled as `Nat`/`Int` with their exact overflow behaviour: `saturating_*`
-  clamps, `checked_*` returns `Option`, `wrapping_add` is `% 2^n`, and because all three release
+  clamps, `checked_*` returns `Option`, `wrapping_add` is `% 2^n`, and because all four release
   profiles set `overflow-checks = true`, a plain `u128` `*` overflow aborts the transaction
   (modelled as an error). `checked_shl` is modelled as it behaves: it rejects only shift
   amounts `>= 128` and silently drops high bits.
 * **Differential test.** `diff/` is a Rust crate whose `build.rs` copies the *verbatim* text of
-  the pure arithmetic functions out of the three `lib.rs` files at build time
+  the pure arithmetic functions out of the four `lib.rs` files at build time
   (`compute_fair_wsol_from_lb_pair` with all of `Fp64`, `compute_clamped_side_range`,
   `verify_add_liquidity_payload`, `min_required_deploy`, and the settlement split block of
-  `ix_settle_sol_to_owner`). `lake exe verify-vectors` evaluates the Lean models on 70,677
+  `ix_settle_sol_to_owner`; for ZAPPOL01 the whole `pure` section of `program-pol/src/lib.rs`).
+  `lake exe verify-vectors` evaluates the Lean models on 192,955
   boundary vectors (`active_id` at ±500,000 and `i32::MIN/MAX`, bin steps 0..65535, envelope
-  edges, `i32` saturation, cost-floor edges, fee 0/10/200/201/65535, `u64::MAX` balances) and
-  the crate recomputes each one with the real Rust code: **70,677 compared, 0 mismatches**.
+  edges, `i32` saturation, cost-floor edges, fee 0/10/200/201/65535, `u64::MAX` balances; for
+  ZAPPOL01, flash wicks to `i32::MIN/MAX`, inverted ratchets, envelope-boundary bins, `u64::MAX`
+  slots and the 98% edge) and the crate recomputes each one with the real Rust code:
+  **192,955 compared, 0 mismatches**.
 
 ### Not modelled (assumed to pass)
 
@@ -84,6 +88,25 @@ compiled sBPF bytecode; the differential test ties the two together for the pure
 | `add_liquidity_payload_sound` | An accepted payload uses exactly the clamped bins, the live active bin, `0 <= slippage <= 100` bins and a shape-matching ImBalanced strategy. |
 | `min_required_deploy_98` | `min_required_deploy` is the 98% rule. |
 
+### `ZapLabs/PolAutonomous.lean` (ZAPPOL01, staged, not deployed)
+
+The four directory properties. Unlike the modules above, this one also models the program's account
+binding and the Meteora CPIs it builds (`S1`), and the pool as a state machine over arbitrary
+transaction sequences (`S2`, `S3`).
+
+| Theorem | Statement |
+|---|---|
+| `S1_no_principal_extraction` | For every instruction and every account list that passes `bind_common` + `bind_pool_accounts`, each CPI targets the Meteora DLMM program, and every token movement it requests is between the pool's own ATAs (fixed at genesis) and the reserves the live LbPair records. Assumes those reserves are not the pool's ATAs. |
+| `S2_zero_admin_and_ratchet_monotonicity` | No outcome of `ObserveOracle`, `CrankReprice` or `CompoundFees` depends on who sends it; no transaction sequence changes the genesis parameters; with `ratchet_mode = 1`, over any sequence the floor only rises (canonical) or only falls (inverted). |
+| `S3_flash_loan_single_slot_immunity` | An observation in any slot before `last_obs_slot + min_obs_slots` (`>= 5`) is refused; over any `k` transactions, with arbitrary spot bins, the EWMA bin moves by at most `k * max_step_bins`. |
+| `S4_non_stranding_redeployment` | Every accepted `CrankReprice` / `CompoundFees` leaves `post * 100 <= pre * 2` of each token idle (at least 98% redeployed). |
+
+What these do *not* say: S3 bounds the oracle per observation; it does not stop an attacker who
+holds the price across `k` observations (`k * min_obs_slots` slots) from moving the EWMA by up to
+`k * max_step_bins`. S1 is about the CPIs this program emits; Meteora's own pricing, rounding and
+fee behaviour is outside the model (the LiteSVM suite runs against a mock Meteora). In ratchet mode
+1 a pump raises the floor permanently, so liquidity can sit out of range after a dump.
+
 ## Findings: where the code differs from the informal claims
 
 1. **Cost floor is side- and polarity-specific.** The blanket claim "`cost_floor_locked ->
@@ -109,5 +132,9 @@ compiled sBPF bytecode; the differential test ties the two together for the pure
 'ZapLabs.Ingress.reserve_depth_enforced' depends on axioms: [propext, Quot.sound]
 'ZapLabs.Crank.clamped_range_respects_envelope_and_cost_floor' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ZapLabs.Crank.anti_grief_imbalanced_and_non_stranding' depends on axioms: [propext, Classical.choice, Quot.sound]
-AUDIT OK: 45 theorems, 0 sorry/admit/axiom, only standard kernel axioms
+'ZapLabs.Pol.S1_no_principal_extraction' depends on axioms: [propext, Classical.choice, Quot.sound]
+'ZapLabs.Pol.S2_zero_admin_and_ratchet_monotonicity' depends on axioms: [propext, Quot.sound]
+'ZapLabs.Pol.S3_flash_loan_single_slot_immunity' depends on axioms: [propext, Quot.sound]
+'ZapLabs.Pol.S4_non_stranding_redeployment' depends on axioms: [propext]
+AUDIT OK: 62 theorems, 0 sorry/admit/axiom, only standard kernel axioms
 ```

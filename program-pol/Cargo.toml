@@ -1,0 +1,23 @@
+[package]
+name = "zaplabs-pol"
+version = "0.1.0"
+edition = "2021"
+description = "ZAPPOL01: zero-admin autonomous repricing protocol-owned liquidity on Meteora DLMM (sBPFv3)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = []
+no-entrypoint = []
+
+[dependencies]
+pinocchio = "=0.8.4"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = true

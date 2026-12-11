@@ -107,11 +107,12 @@ Read the full multi-campaign security report — including all **126 verified fi
 
 ## 5. Formal Verification (Lean 4)
 
-[`formal/`](formal/) contains 45 kernel-checked Lean 4 theorems (pure Lean `v4.36.0`, no Mathlib, **0 `sorry`, 0 `admit`, 0 custom axioms**) about faithful models of the three programs' arithmetic and authorization logic, each definition annotated with its Rust source lines:
+[`formal/`](formal/) contains 62 kernel-checked Lean 4 theorems (pure Lean `v4.36.0`, no Mathlib, **0 `sorry`, 0 `admit`, 0 custom axioms**) about faithful models of the four programs' arithmetic and authorization logic, each definition annotated with its Rust source lines:
 
 - **`ZAPPOS01`**: owner-only value conservation (`owner + fee = distributable`, fee `<= 2%`, no overflow), fee-free sovereign exit, treasury rent-floor safety, the 48h timelock cannot be bypassed, an instant `UpdateConfig` invalidates any pending proposal, and the instant path cannot raise fees, move the treasury or add keepers.
 - **`ZAPING01`**: the 1.0 SOL reserve-depth check, the 93% oracle floor for canonical and inverted pools, and `Fp64` normalization (Q64 `mul`/`pow` never overflow `u128`).
 - **`ZAPCRANK01`**: envelope and cost-floor clamping, drift and cooldown gates, ImBalanced-only strategies and the `>= 98%` deployment check.
+- **`ZAPPOL01`** (staged, **not deployed**): the four directory properties S1-S4 below, including an account-binding and CPI model and the pool as a state machine over arbitrary transaction sequences.
 
 Anyone can reproduce the proofs in one command (about 6 s once the toolchain is installed):
 
@@ -120,4 +121,30 @@ curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolch
 cd formal && ./audit.sh
 ```
 
-`./diff/run.sh` additionally compiles the verbatim Rust functions extracted from `program*/src/lib.rs` and compares them with the Lean models on 70,677 boundary vectors (0 mismatches). See [`formal/README.md`](formal/README.md) for every theorem, the modelling assumptions, and three places where the code is stricter or narrower than its informal description.
+`./diff/run.sh` additionally compiles the verbatim Rust functions extracted from `program*/src/lib.rs` and compares them with the Lean models on 192,955 boundary vectors (0 mismatches). See [`formal/README.md`](formal/README.md) for every theorem, the modelling assumptions, and three places where the code is stricter or narrower than its informal description.
+
+---
+
+## 6. Program Directory (S1-S4) and One-Command Replay
+
+[`directory/registry.json`](directory/registry.json) scores every ZapLabs program on four standard properties:
+
+| | Property | Meaning |
+|---|---|---|
+| S1 | No principal extraction | Every token movement goes between the owner's or pool's own accounts and the DEX reserves it is bound to. |
+| S2 | Zero admin and ratchet monotonicity | No key can change parameters, redirect funds or upgrade code; any floor moves one way only. |
+| S3 | Flash-loan single-slot immunity | A one-slot price cannot on its own trigger a value-moving action; each observation's influence is bounded. |
+| S4 | Non-stranding redeployment | Every accepted redeployment leaves at most 2% of either token idle. |
+
+Each score is `proven`, `partial`, `not_met` or `not_applicable`, and cites the Lean theorems it rests on, with a note on what is *not* covered. Today only `ZAPPOL01` (staged, not deployed) is `proven` on all four; the deployed programs are scored as they are, including `not_met` where they have an admin key, an upgrade authority, or read a same-transaction price.
+
+[`verify-directory.sh`](verify-directory.sh) recomputes every checkable field: binary size, SHA-256 and sBPF ELF flags, the exact theorem list of each Lean module, that every cited theorem exists, the differential vector count per program, the LiteSVM test and assertion counts, and with `--onchain` the mainnet upgrade authority and the SHA-256 of the deployed bytecode. Open bounty slots (breaker and prover) are listed in the registry; no reward amounts have been set yet.
+
+Replay everything (Lean proofs, differential test, LiteSVM suites, directory incl. mainnet):
+
+```bash
+git clone https://github.com/legend-2134/zaplabs-security && cd zaplabs-security && ./audit.sh
+```
+
+`ZAPPOL01` ships here as source (`program-pol/`), its staged binary (`tests/fixtures/zaplabs_pol.so`, sBPFv3, reproducible with `cargo build-sbf --arch v3`) and a LiteSVM suite against a deliberately permissive Meteora mock (`tests/fixtures/mock-meteora-pol/`). It has no program address yet; nothing about it is live.
+

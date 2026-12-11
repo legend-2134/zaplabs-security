@@ -1,0 +1,18 @@
+[package]
+name = "mock-meteora-pol"
+version = "0.1.0"
+edition = "2021"
+description = "Test-only Meteora DLMM stand-in for ZAPPOL01 LiteSVM tests (permissive on purpose)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pinocchio = "=0.8.4"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+overflow-checks = true

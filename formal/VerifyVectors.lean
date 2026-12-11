@@ -1,6 +1,7 @@
 import ZapLabs.Vault
 import ZapLabs.IngressOracle
 import ZapLabs.Crank
+import ZapLabs.PolAutonomous
 
 /-!
 # `lake exe verify-vectors`
@@ -109,7 +110,107 @@ def addLines : List String := Id.run do
           out := s!"ADD {ixActive} {slip} {mn} {mx} {st} {t.minBin} {t.maxBin} {t.shape} {bs} {ms} {b2n x} {b2n lk} {cb} {b2n chk} => {showExcept (fun p => s!"{p.1} {p.2}") r}" :: out
   return out.reverse
 
+/-! ZAPPOL01 (`program-pol`): flash-wick clamping, inverted ratchets, boundary bins. -/
+
+def showNatErr {α} (f : α → String) : Except Nat α → String
+  | .ok a => f a
+  | .error e => s!"E:{e}"
+
+def i64min : Int := -9223372036854775808
+def i64max : Int := 9223372036854775807
+
+def polParamLines : List String := Id.run do
+  let base : List Nat := [5, 2, 60, 5, 20, 5000, 1, 6, 0]
+  let alts : List (List Nat) :=
+    [[0, 1, 34, 35, 255], [0, 1, 2, 3, 65535], [0, 59, 60, 61, 4294967295], [0, 4, 5, 6, 4294967295],
+     [0, 1, 20, 21, 255], [0, 499, 500, 5000, 5001, 65535], [0, 1, 2, 255], [0, 5, 6, 8, 9, 255], [0, 1, 2, 255]]
+  let mut out := []
+  for i in List.range 9 do
+    for v in alts.getD i [] do
+      let n := base.set i v
+      let r := Pol.validateParams (n.getD 0 0) (n.getD 1 0) (n.getD 2 0) (n.getD 3 0) (n.getD 4 0)
+        (n.getD 5 0) (n.getD 6 0) (n.getD 7 0) (n.getD 8 0)
+      out := s!"PPARAMS {" ".intercalate (n.map toString)} => {showNatErr (fun _ => "ok") r}" :: out
+  return out.reverse
+
+def polObsLines : List String := Id.run do
+  let qs : List Int := [-1099511627776, -29074227200, -65537, -65536, -65535, -1, 0, 1, 32768, 65535,
+    65536, 6553600, 6586368, 29074227200, 1099511627776]
+  let actives : List Int := [i32min, -1048576, -500, -101, -1, 0, 1, 99, 100, 101, 120, 500, 1048576, i32max]
+  let slots : List (Nat × Nat × Nat) := [(1000, 1000, 5), (1000, 1004, 5), (1000, 1005, 5), (0, 0, 5),
+    (u64max - 2, u64max, 5), (u64max - 2, u64max - 1, 5), (u64max, u64max, 5), (7, 7, 0)]
+  let mut out := []
+  for q in qs do
+    for a in actives do
+      for (last, slot, mo) in slots do
+        for ms in ([1, 5, 20, 255] : List Nat) do
+          for al in ([0, 500, 5000, 10000, 65535] : List Nat) do
+            let r := Pol.observeStep q last slot mo a ms al
+            out := s!"POBS {q} {last} {slot} {mo} {a} {ms} {al} => {showNatErr toString r}" :: out
+  return out.reverse
+
+def polEnvelopes : List (Int × Int) :=
+  [(-34, 34), (0, 0), (10, 5), (-10, 10), (66, 134), (0, 68), (i32min, i32min + 68), (i32max - 68, i32max)]
+
+def polClampLines : List String := Id.run do
+  let mut out := []
+  for c in ([-1000, -40, -34, -30, -5, 0, 5, 30, 34, 40, 1000, i32min + 3, i32max - 3] : List Int) do
+    for hw in ([0, 1, 5, 34, 35, 255] : List Nat) do
+      for (lo, hi) in polEnvelopes do
+        let r := Pol.clampTarget c hw lo hi
+        out := s!"PCLAMP {c} {hw} {lo} {hi} => {showNatErr (fun p => s!"{p.1} {p.2}") r}" :: out
+  return out.reverse
+
+def polRatchetLines : List String := Id.run do
+  let mut out := []
+  for mode in ([0, 1, 2] : List Nat) do
+    for inv in [true, false] do
+      for fl in ([-10, 0, 10] : List Int) do
+        for mn in ([-11, -10, 0, 9, 10, 11] : List Int) do
+          for mx in ([-11, -10, 0, 9, 10, 11] : List Int) do
+            let r := Pol.ratchetFloor mode inv fl mn mx
+            out := s!"PRATCHET {mode} {b2n inv} {fl} {mn} {mx} => {showNatErr toString r}" :: out
+  return out.reverse
+
+def polRepriceLines : List String := Id.run do
+  let mut out := []
+  for q in ([0, 655360, 720895, -655360, -655361] : List Int) do
+    for center in ([0, 8, 12] : List Int) do
+      for fl in ([-5, 5, 8] : List Int) do
+        for hw in ([1, 5] : List Nat) do
+          for drift in ([2, 3] : List Nat) do
+            for mode in ([0, 1] : List Nat) do
+              for inv in [false, true] do
+                for obs in ([2, 3] : List Nat) do
+                  for (now, last, cd) in ([(100, 0, 60), (59, 0, 60), (60, 0, 60), (i64max, i64max - 10, 60),
+                      (i64min, 0, 60)] : List (Int × Int × Nat)) do
+                    for (lo, hi) in ([(-34, 34), (0, 8), (20, 10)] : List (Int × Int)) do
+                      for a in ([-6, 4, 10, 16] : List Int) do
+                        let r := Pol.planReprice q center fl hw drift mode inv obs now last cd lo hi a
+                        out := s!"PREPRICE {q} {center} {fl} {hw} {drift} {mode} {b2n inv} {obs} {now} {last} {cd} {lo} {hi} {a} => {showNatErr (fun t => s!"{t.1} {t.2.1} {t.2.2.1} {t.2.2.2}") r}" :: out
+  return out.reverse
+
+def polCompoundLines : List String := Id.run do
+  let mut out := []
+  for c in ([-40, -5, 0, 5, 40] : List Int) do
+    for hw in ([1, 5, 34] : List Nat) do
+      for (lo, hi) in polEnvelopes do
+        for a in ([-40, -6, -5, 0, 5, 6, 40] : List Int) do
+          let r := Pol.planCompound c hw lo hi a
+          out := s!"PCOMPOUND {c} {hw} {lo} {hi} {a} => {showNatErr (fun p => s!"{p.1} {p.2}") r}" :: out
+  return out.reverse
+
+def polStrandLines : List String := Id.run do
+  let vals : List Nat := [0, 1, 2, 49, 50, 51, 100, 1000, 1000000, u64max - 1, u64max]
+  let mut out := []
+  for pre in vals do
+    for post in vals do
+      out := s!"PSTRAND {pre} {post} => {b2n (Pol.nonStranding pre post)}" :: out
+  return out.reverse
+
 def main : IO Unit := do
-  let all := fairLines ++ clampLines ++ deployLines ++ splitLines ++ slipLines ++ addLines
+  let all := fairLines ++ clampLines ++ deployLines ++ splitLines ++ slipLines ++ addLines ++
+    polParamLines ++ polObsLines ++ polClampLines ++ polRatchetLines ++ polRepriceLines ++
+    polCompoundLines ++ polStrandLines
   for l in all do IO.println l
   IO.eprintln s!"verify-vectors: emitted {all.length} vectors"

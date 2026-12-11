@@ -2,6 +2,7 @@ import ZapLabs.Prelude
 import ZapLabs.Vault
 import ZapLabs.IngressOracle
 import ZapLabs.Crank
+import ZapLabs.PolAutonomous
 
 /-!
 # Axiom audit
@@ -65,3 +66,22 @@ axioms, no `Lean.ofReduceBool` (no `native_decide`). `lake build` prints this re
 #print axioms ZapLabs.Ingress.scale_exact_of_neg_exp
 #print axioms ZapLabs.Ingress.scale_truncates_for_huge_prices
 #print axioms ZapLabs.Ingress.oracle_floor_exact
+
+-- ZAPPOL01 (program-pol): directory properties S1-S4 and their lemmas
+#print axioms ZapLabs.Pol.validate_params_bounds
+#print axioms ZapLabs.Pol.clampStep_abs_le
+#print axioms ZapLabs.Pol.stepMag_le
+#print axioms ZapLabs.Pol.observe_step_bound
+#print axioms ZapLabs.Pol.ewmaBin_shift_le
+#print axioms ZapLabs.Pol.stepObserve_q
+#print axioms ZapLabs.Pol.stepReprice_fields
+#print axioms ZapLabs.Pol.stepCompound_eq
+#print axioms ZapLabs.Pol.clampTarget_within
+#print axioms ZapLabs.Pol.planReprice_active_in_range
+#print axioms ZapLabs.Pol.planReprice_floor
+#print axioms ZapLabs.Pol.step_q_bound
+#print axioms ZapLabs.Pol.run_q_bound
+#print axioms ZapLabs.Pol.S3_flash_loan_single_slot_immunity
+#print axioms ZapLabs.Pol.S2_zero_admin_and_ratchet_monotonicity
+#print axioms ZapLabs.Pol.S4_non_stranding_redeployment
+#print axioms ZapLabs.Pol.S1_no_principal_extraction

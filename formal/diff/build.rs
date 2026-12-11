@@ -1,5 +1,6 @@
 //! Extracts the *verbatim* text of the arithmetic functions under proof from the on-chain program
 //! sources, so the differential test runs the real Rust code rather than a re-implementation.
+//! `program-pol` contributes its whole `pure` section (eight functions) unchanged.
 //! The only edit is in `settle_split`: the inline block of `ix_settle_sol_to_owner`
 //! (`program/src/lib.rs`, `let distributable = ...` through `let owner_lamports = ...`) is wrapped
 //! in a function, and its early `return Ok(());` becomes `return (0, 0);`.
@@ -68,6 +69,17 @@ fn main() {
     b += "\n";
     b += &item(&cr, "fn verify_add_liquidity_payload(");
     fs::write(Path::new(&out).join("crank.rs"), b).unwrap();
+
+    let pol = src("program-pol/src/lib.rs");
+    let mut d = String::new();
+    d += &lines(&pol, "pub const ERR_");
+    d += &lines(&pol, "pub const MIN_OBS_FOR_REPRICE");
+    for f in ["pub fn validate_params(", "pub fn ewma_bin(", "pub fn observe_step(", "pub fn clamp_target(",
+              "pub fn ratchet_floor(", "pub fn plan_reprice(", "pub fn plan_compound(", "pub fn non_stranding_ok("] {
+        d += &item(&pol, f);
+        d += "\n";
+    }
+    fs::write(Path::new(&out).join("pol.rs"), d).unwrap();
 
     let v = src("program/src/lib.rs");
     let s0 = v.find("    let distributable = if can_close {").expect("settle anchor");

@@ -1,0 +1,161 @@
+{
+  "schema": "zaplabs-directory/1",
+  "updated": "2026-12-11",
+  "repo": "https://github.com/legend-2134/zaplabs-security",
+  "replay": "git clone https://github.com/legend-2134/zaplabs-security && cd zaplabs-security && ./audit.sh",
+  "status_scale": {
+    "proven": "A Lean 4 theorem states the property for the whole program as modelled; the axiom audit lists only propext, Classical.choice and Quot.sound.",
+    "partial": "Some of the property is proven or enforced on chain, but not all of it; the note says which part is missing.",
+    "not_met": "The program does not have the property. The note says why.",
+    "not_applicable": "The program has no input or state the property talks about."
+  },
+  "properties": {
+    "S1": {
+      "name": "No principal extraction",
+      "definition": "Every token movement the program can request goes between the depositor's or pool's own accounts and the DEX reserves it is bound to. No instruction, signer or account substitution can send principal anywhere else."
+    },
+    "S2": {
+      "name": "Zero admin and ratchet monotonicity",
+      "definition": "After deployment no key can change parameters, redirect funds or upgrade the code, no outcome depends on who sends the transaction, and any price floor moves in one direction only."
+    },
+    "S3": {
+      "name": "Flash-loan single-slot immunity",
+      "definition": "A price that exists for one slot or one transaction cannot on its own trigger a value-moving action, and the influence of each observation on the program's price is bounded."
+    },
+    "S4": {
+      "name": "Non-stranding redeployment",
+      "definition": "Every accepted redeployment of liquidity leaves at most 2% of either token idle in the program's accounts (at least 98% deployed)."
+    }
+  },
+  "programs": [
+    {
+      "id": "ZAPPOS01",
+      "name": "Vault",
+      "address": "BFsp8HhY7QvnVm9kpCgvBeJ4VmGXhxCjzbehcq22NEws",
+      "stage": "mainnet",
+      "source": "program/src/lib.rs",
+      "binary": {
+        "fixture": "tests/fixtures/pump_zap_vault.so",
+        "bytes": 44120,
+        "sha256": "cbb99ca84486440ca19bb0ca0573457a1138b892fe62413b946ca698d9dfd851",
+        "elf_flags": "0x3",
+        "sbpf_v3": true
+      },
+      "upgrade_authority": null,
+      "upgrade_authority_note": "Renounced with --final at slot 478250053.",
+      "lean": {
+        "file": "formal/ZapLabs/Vault.lean",
+        "theorems": ["timelock_is_172800", "fee_le_two_percent", "fee_bound", "settleSplit_spec", "owner_only_value_conservation", "settle_fee_cases", "sovereign_exit_zero_fee", "micro_fee_rent_floor_safety", "timelock_non_bypassable", "propose_then_execute_waits_48h", "emergency_update_invalidates_pending", "update_config_no_escalation", "saturday_proposal_not_before_unlock"]
+      },
+      "differential": {"kinds": ["SPLIT"], "vectors": 756},
+      "litesvm": [{"file": "tests/litesvm-vault-security.test.ts", "tests": 2, "assertions": 12}],
+      "scores": {
+        "S1": {"status": "partial", "theorems": ["owner_only_value_conservation", "settleSplit_spec", "sovereign_exit_zero_fee", "fee_le_two_percent"], "note": "Settlement is proven: an owner-signed exit pays the owner everything, and a keeper settlement pays the owner everything except fee_bps (hard cap 200, queued value 10) to config.treasury. The Meteora open and close CPIs are not modelled."},
+        "S2": {"status": "not_met", "theorems": ["timelock_non_bypassable", "update_config_no_escalation", "emergency_update_invalidates_pending"], "note": "Code is immutable, but Config has an authority and keepers. Fee and treasury changes wait 48 hours, while UpdateConfig (Ix 1) can rotate the authority instantly if the new key co-signs. No price floor exists."},
+        "S3": {"status": "not_applicable", "theorems": [], "note": "The vault reads no price. Pool price sanity (15% band against Jupiter) is enforced by the off-chain engine, outside these proofs."},
+        "S4": {"status": "not_applicable", "theorems": [], "note": "The vault does not redeploy liquidity on its own."}
+      }
+    },
+    {
+      "id": "ZAPING01",
+      "name": "Swap ingress",
+      "address": "8T4Rf94kBPr9dWwWn69Sj9pMEUTL7Zb7afp6auBhnTzE",
+      "stage": "mainnet",
+      "source": "program-ingress/src/lib.rs",
+      "binary": {
+        "fixture": "tests/fixtures/zaplabs_ingress.so",
+        "bytes": 28240,
+        "sha256": "eff357aeff9740d7209d2f7f148cb1c898f63586851cf48bdb694c47b96fdda2",
+        "elf_flags": "0x3",
+        "sbpf_v3": true
+      },
+      "upgrade_authority": null,
+      "upgrade_authority_note": "Renounced with --final at slot 479930467.",
+      "lean": {
+        "file": "formal/ZapLabs/IngressOracle.lean",
+        "theorems": ["Fp64.normalized_mk", "reserve_depth_enforced", "oracle_floor_soundness", "polarity_inverted_is_negated", "shrink_spec", "grow_spec", "shrink_pos", "shrink_lt64", "fromRatio_normalized", "mul_normalized", "powLoop_normalized", "pow_normalized", "scale_exact_of_neg_exp", "scale_truncates_for_huge_prices", "oracle_floor_exact"]
+      },
+      "differential": {"kinds": ["FAIR"], "vectors": 4940},
+      "litesvm": [
+        {"file": "tests/program-ingress-litesvm.test.ts", "tests": 2, "assertions": 20},
+        {"file": "tests/keyless-pda-ingress-litesvm.test.ts", "tests": 2, "assertions": 12}
+      ],
+      "scores": {
+        "S1": {"status": "partial", "theorems": ["oracle_floor_soundness", "oracle_floor_exact"], "note": "An accepted swap spends ingress tokens, credits the vault and returns at least 93% of the fair value at the pool's active bin. Refunds go to the owner's account. Account binding and the Jupiter route are not modelled in Lean; they are covered by LiteSVM only."},
+        "S2": {"status": "partial", "theorems": [], "note": "Code is immutable and no instruction can change Config after init. Swaps are gated on the Config keeper key, and refunds on the keeper or the owner. Not stated as a Lean theorem."},
+        "S3": {"status": "not_met", "theorems": ["reserve_depth_enforced"], "note": "The 93% floor is computed from the pool's active bin in the same transaction, so a same-transaction move of the pool moves the floor with it. The only bound is a minimum pool depth of 1 SOL."},
+        "S4": {"status": "not_applicable", "theorems": [], "note": "The ingress forwards a swap; it does not place liquidity."}
+      }
+    },
+    {
+      "id": "ZAPCRANK01",
+      "name": "Permissionless crank",
+      "address": "DTgiAK6dJPz74xPnQWKNTXoTcwqiqPiEUWufvBNBjghL",
+      "stage": "mainnet",
+      "source": "program-crank/src/lib.rs",
+      "binary": {
+        "fixture": "tests/fixtures/zaplabs_crank.so",
+        "bytes": 34120,
+        "sha256": "4ce5958f06c3a1e30e202d120a8c18ddc4b2e6b34a6ef229a9950d2844a582b2",
+        "elf_flags": "0x3",
+        "sbpf_v3": true
+      },
+      "upgrade_authority": "G2doa6eXEGmRBz3ghjZWay7oLGfi6h9qeVNY95Z19Hqq",
+      "upgrade_authority_note": "Held during the soak window; scheduled to be burned with --final after keeper_2 activation.",
+      "lean": {
+        "file": "formal/ZapLabs/Crank.lean",
+        "theorems": ["applyFloor_ok", "applyCeil_ok", "clampTo_ok", "clamped_range_respects_envelope_and_cost_floor", "bid_side_has_no_cost_floor", "maxAllowedSlipBins_le", "add_liquidity_payload_sound", "crank_ok", "drift_and_cooldown_required", "min_required_deploy_98", "final_balance_le_two_percent", "step8_strategies", "anti_grief_imbalanced_and_non_stranding"]
+      },
+      "differential": {"kinds": ["CLAMP", "DEPLOY", "SLIP", "ADD"], "vectors": 64981},
+      "litesvm": [{"file": "tests/program-crank-litesvm.test.ts", "tests": 2, "assertions": 29}],
+      "scores": {
+        "S1": {"status": "partial", "theorems": ["add_liquidity_payload_sound", "clamped_range_respects_envelope_and_cost_floor"], "note": "The add-liquidity payload is proven to use the clamped bins and the live active bin. Account binding and the CPI token endpoints are not modelled in Lean; they are covered by LiteSVM only."},
+        "S2": {"status": "not_met", "theorems": [], "note": "Anyone may crank, but the upgrade authority is still held, so the code can change until the burn. The cost floor is a fixed bound set by the owner, not a ratchet."},
+        "S3": {"status": "partial", "theorems": ["drift_and_cooldown_required"], "note": "A crank needs the drift trigger and the cooldown. It reads the live active bin, so a one-slot move that meets the drift can trigger one crank per cooldown. The locked cost floor still bounds ASK and DUAL ranges."},
+        "S4": {"status": "proven", "theorems": ["anti_grief_imbalanced_and_non_stranding", "final_balance_le_two_percent", "min_required_deploy_98"], "note": "Every accepted crank leaves at most 2% of the targeted side(s) idle."}
+      }
+    },
+    {
+      "id": "ZAPPOL01",
+      "name": "Autonomous LP (zero admin)",
+      "address": null,
+      "stage": "staged",
+      "source": "program-pol/src/lib.rs",
+      "binary": {
+        "fixture": "tests/fixtures/zaplabs_pol.so",
+        "bytes": 39096,
+        "sha256": "a1aff20ec2006d9fd68ad2c4fcc30acc2076ca9931488f105a086aeefcac4cd0",
+        "elf_flags": "0x3",
+        "sbpf_v3": true
+      },
+      "upgrade_authority": null,
+      "upgrade_authority_note": "Not deployed. This is the binary that would be deployed; the deployment and its --final burn have not happened.",
+      "lean": {
+        "file": "formal/ZapLabs/PolAutonomous.lean",
+        "theorems": ["validate_params_bounds", "clampStep_abs_le", "stepMag_le", "observe_step_bound", "ewmaBin_shift_le", "stepObserve_q", "stepReprice_fields", "stepCompound_eq", "clampTarget_within", "planReprice_active_in_range", "planReprice_floor", "step_q_bound", "run_q_bound", "S3_flash_loan_single_slot_immunity", "S2_zero_admin_and_ratchet_monotonicity", "S4_non_stranding_redeployment", "S1_no_principal_extraction"]
+      },
+      "differential": {"kinds": ["PPARAMS", "POBS", "PCLAMP", "PRATCHET", "PREPRICE", "PCOMPOUND", "PSTRAND"], "vectors": 122278},
+      "litesvm": [{"file": "tests/program-pol-litesvm.test.ts", "tests": 7, "assertions": 79}],
+      "scores": {
+        "S1": {"status": "proven", "theorems": ["S1_no_principal_extraction"], "note": "Proven for the CPIs this program builds once its account checks pass, assuming the LbPair reserves are not the pool's own ATAs. Meteora's behaviour inside those CPIs is outside the model, and LiteSVM runs against a mock Meteora."},
+        "S2": {"status": "proven", "theorems": ["S2_zero_admin_and_ratchet_monotonicity"], "note": "No signer is read after genesis, the parameters never change, and the floor is monotone under ratchet mode 1. Once deployed, this only holds for the code if the upgrade authority is burned. In ratchet mode 1 a pump raises the floor for good, so liquidity can sit out of range after a dump."},
+        "S3": {"status": "proven", "theorems": ["S3_flash_loan_single_slot_immunity"], "note": "Observations need at least min_obs_slots (5 or more) between them, and each moves the EWMA by at most max_step_bins. Holding a price across k observations still moves it by up to k * max_step_bins, which matters on thin pools."},
+        "S4": {"status": "proven", "theorems": ["S4_non_stranding_redeployment"], "note": "Enforced by an on-chain balance check after the add CPI, which reverts otherwise."}
+      }
+    }
+  ],
+  "bounties": {
+    "reward_note": "No reward amounts have been set yet. Slots list open problems; report findings as a GitHub security advisory on the repository.",
+    "channel": "https://github.com/legend-2134/zaplabs-security/security/advisories/new",
+    "slots": [
+      {"id": "B-1", "kind": "breaker", "program": "ZAPPOL01", "status": "open", "reward": null, "task": "Show value extraction by holding a price across several observations (the known multi-slot EWMA steering limit of S3) on a realistic pool depth."},
+      {"id": "B-2", "kind": "breaker", "program": "ZAPPOL01", "status": "open", "reward": null, "task": "Find any account list that passes the binding checks against real Meteora DLMM on a mainnet fork and moves pool tokens outside the pool ATAs and LbPair reserves."},
+      {"id": "B-3", "kind": "breaker", "program": "ZAPCRANK01", "status": "open", "reward": null, "task": "Profit from a single-slot price move that meets the drift trigger and forces a crank."},
+      {"id": "B-4", "kind": "breaker", "program": "ZAPING01", "status": "open", "reward": null, "task": "Move the pool's active bin inside the swap transaction to push a deposit through the 93% floor at a loss."},
+      {"id": "P-1", "kind": "prover", "program": "ZAPPOS01", "status": "open", "reward": null, "task": "Extend S1 past settlement: model the Meteora open and close CPIs and prove the token endpoints."},
+      {"id": "P-2", "kind": "prover", "program": "ZAPING01", "status": "open", "reward": null, "task": "State and prove Config immutability after init (S2) from a model of all three instructions."},
+      {"id": "P-3", "kind": "prover", "program": "ZAPCRANK01", "status": "open", "reward": null, "task": "Prove S1 for the crank with an account-binding and CPI model like the ZAPPOL01 one."},
+      {"id": "P-4", "kind": "prover", "program": "ZAPPOL01", "status": "open", "reward": null, "task": "Remove S1's reserve-distinctness assumption by modelling PDA and ATA derivation."}
+    ]
+  }
+}

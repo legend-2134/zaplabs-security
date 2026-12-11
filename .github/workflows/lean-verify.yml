@@ -30,5 +30,19 @@ jobs:
         working-directory: formal
         run: ./diff/run.sh
 
+      - uses: oven-sh/setup-bun@v2
+
+      - name: LiteSVM exploit suites (compiled sBPF binaries in tests/fixtures)
+        run: |
+          bun install --ignore-scripts
+          bun test tests/
+
+      - name: Directory registry (hashes, sBPF flags, theorem lists, counts)
+        run: ./verify-directory.sh
+
+      - name: Directory registry against mainnet (authority, deployed bytecode)
+        continue-on-error: true
+        run: ./verify-directory.sh --onchain
+
       - name: Program sources unchanged by the formal tree
-        run: git diff --exit-code HEAD -- program/ program-ingress/ program-crank/
+        run: git diff --exit-code HEAD -- program/ program-ingress/ program-crank/ program-pol/

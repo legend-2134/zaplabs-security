@@ -28,6 +28,9 @@ mod crank {
     pub const DISC_V1: [u8; 8] = DISC_ADD_LIQ_V1;
     pub const MAX_SLIP: i32 = MAX_KEEPER_ADD_LIQ_SLIPPAGE_BINS;
 }
+mod pol {
+    include!(concat!(env!("OUT_DIR"), "/pol.rs"));
+}
 mod vault {
     include!(concat!(env!("OUT_DIR"), "/vault.rs"));
 }
@@ -56,6 +59,16 @@ fn run<T, F: FnOnce() -> Result<T, ProgramError>>(f: F, show: impl Fn(T) -> Stri
 }
 
 fn b(s: &str) -> bool { s == "1" }
+
+/// ZAPPOL01's pure functions return `Result<T, u32>` (custom error code); aborts become `E:Abort`.
+fn pres<T, F: FnOnce() -> Result<T, u32>>(f: F, show: impl Fn(T) -> String) -> String {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(v)) => show(v),
+        Ok(Err(code)) => format!("E:{code}"),
+        Err(_) => "E:Abort".into(),
+    }
+}
+fn pres_wrap<T>(r: Result<T, u32>, show: impl Fn(T) -> String) -> String { pres(|| r, show) }
 
 fn rust_result(kind: &str, a: &[&str]) -> String {
     match kind {
@@ -117,6 +130,30 @@ fn rust_result(kind: &str, a: &[&str]) -> String {
                               n[10] == 1, n[11] == 1, n[12] as i32, n[13] == 1),
                 |(x, y)| format!("{x} {y}"))
         }
+        "PPARAMS" => {
+            let n: Vec<u64> = a[..9].iter().map(|s| s.parse().unwrap()).collect();
+            pres_wrap(pol::validate_params(n[0] as u8, n[1] as u16, n[2] as u32, n[3] as u32, n[4] as u8,
+                                      n[5] as u16, n[6] as u8, n[7] as u8, n[8] as u8), |_| "ok".into())
+        }
+        "POBS" => {
+            pres_wrap(pol::observe_step(a[0].parse().unwrap(), a[1].parse().unwrap(), a[2].parse().unwrap(),
+                                   a[3].parse().unwrap(), a[4].parse().unwrap(), a[5].parse().unwrap(),
+                                   a[6].parse().unwrap()), |q| q.to_string())
+        }
+        "PCLAMP" => pres_wrap(pol::clamp_target(a[0].parse().unwrap(), a[1].parse().unwrap(), a[2].parse().unwrap(),
+                                           a[3].parse().unwrap()), |(x, y)| format!("{x} {y}")),
+        "PRATCHET" => pres_wrap(pol::ratchet_floor(a[0].parse().unwrap(), b(a[1]), a[2].parse().unwrap(),
+                                              a[3].parse().unwrap(), a[4].parse().unwrap()), |f| f.to_string()),
+        "PREPRICE" => pres_wrap(pol::plan_reprice(a[0].parse().unwrap(), a[1].parse().unwrap(), a[2].parse().unwrap(),
+                                             a[3].parse().unwrap(), a[4].parse().unwrap(), a[5].parse().unwrap(),
+                                             b(a[6]), a[7].parse().unwrap(), a[8].parse().unwrap(),
+                                             a[9].parse().unwrap(), a[10].parse().unwrap(), a[11].parse().unwrap(),
+                                             a[12].parse().unwrap(), a[13].parse().unwrap()),
+                           |(mn, mx, f, c)| format!("{mn} {mx} {f} {c}")),
+        "PCOMPOUND" => pres_wrap(pol::plan_compound(a[0].parse().unwrap(), a[1].parse().unwrap(), a[2].parse().unwrap(),
+                                               a[3].parse().unwrap(), a[4].parse().unwrap()),
+                            |(x, y)| format!("{x} {y}")),
+        "PSTRAND" => (if pol::non_stranding_ok(a[0].parse().unwrap(), a[1].parse().unwrap()) { "1" } else { "0" }).into(),
         k => panic!("unknown vector kind {k}"),
     }
 }
