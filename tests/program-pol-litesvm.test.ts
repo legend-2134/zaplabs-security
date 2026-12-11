@@ -47,6 +47,7 @@ const EVENT_AUTHORITY = new PublicKey("D1ZN9Wj1fRSUQfCjhvnu1hqDMT7hzjzBBpi12nVni
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const RENT = new PublicKey("SysvarRent111111111111111111111111111111111");
 const LB_PAIR_DISC = Buffer.from([0x21, 0x0b, 0x31, 0x62, 0xb5, 0x65, 0xb1, 0x0d]);
+const BIN_ARRAY_DISC = Buffer.from([92, 142, 92, 220, 5, 148, 70, 181]);
 
 const E = {
   INVALID_PARAMS: 3001,
@@ -184,8 +185,15 @@ function world(active = 0): World {
   writeLb();
 
   const binArrays = [Keypair.generate().publicKey, Keypair.generate().publicKey];
+  // Meteora BinArray header: discriminator, then its LbPair at offset 24 (ZAPPOL01 v1.1 binds both).
+  const binArrayData = (pair: PublicKey) => {
+    const d = Buffer.alloc(64);
+    BIN_ARRAY_DISC.copy(d, 0);
+    pair.toBuffer().copy(d, 24);
+    return new Uint8Array(d);
+  };
   for (const b of binArrays) {
-    svm.setAccount({ address: addr(b), lamports: 10_000_000n as Lamports, data: new Uint8Array(64), programAddress: addr(METEORA), executable: false, space: 64n });
+    svm.setAccount({ address: addr(b), lamports: 10_000_000n as Lamports, data: binArrayData(lbPair), programAddress: addr(METEORA), executable: false, space: 64n });
   }
 
   return {
@@ -334,8 +342,20 @@ const observeIx = (w: World, p: Pool, lb = w.lbPair, extra: PublicKey[] = []) =>
     ],
     data: Buffer.from([1]),
   });
-const repriceIx = (w: World, p: Pool, o: Overrides = {}, bins = w.binArrays) =>
-  new TransactionInstruction({ programId: POL_ID, keys: commonKeys(w, p, o, bins), data: Buffer.from([2]) });
+/** v1.1 Ix 2: common block, roll block (rent vault, base, new position, system, rent), bin arrays. The mock
+ * cannot close or open positions, so these tests stay inside the 69-bin envelope (no roll); rolling is
+ * tested against the real Meteora binary in program-pol-meteora-real.test.ts. */
+const repriceIx = (w: World, p: Pool, o: Overrides = {}, bins = w.binArrays) => {
+  const keys = commonKeys(w, p, o, bins);
+  const [vault] = PublicKey.findProgramAddressSync([Buffer.from("zappol_rent"), p.pool.toBuffer()], POL_ID);
+  keys.splice(15, 0,
+    { pubkey: vault, isSigner: false, isWritable: true },
+    { pubkey: Keypair.generate().publicKey, isSigner: false, isWritable: false },
+    { pubkey: Keypair.generate().publicKey, isSigner: false, isWritable: true },
+    { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    { pubkey: RENT, isSigner: false, isWritable: false });
+  return new TransactionInstruction({ programId: POL_ID, keys, data: Buffer.from([2]) });
+};
 const compoundIx = (w: World, p: Pool, o: Overrides = {}) =>
   new TransactionInstruction({ programId: POL_ID, keys: commonKeys(w, p, o), data: Buffer.from([3]) });
 
@@ -390,6 +410,12 @@ describe("ZAPPOL01 compiled sBPFv3 in LiteSVM", () => {
     const s = poolState(w, pool);
     expect(s.ewmaQ16).toBe(100n << 16n);
     expect(s.center).toBe(100);
+    // v1.1 layout: 320 bytes, genesis position @280 (= current position @40), position_epoch 0 @312.
+    const raw = Buffer.from(accData(w.svm, pool.pool));
+    expect(raw.length).toBe(320);
+    expect(new PublicKey(raw.subarray(280, 312)).equals(pool.position)).toBe(true);
+    expect(new PublicKey(raw.subarray(40, 72)).equals(pool.position)).toBe(true);
+    expect(raw.readUInt32LE(312)).toBe(0);
     expect(s.floor).toBe(95);
     expect(s.obsCount).toBe(0);
     const pos = positionState(w, pool);
@@ -567,7 +593,7 @@ describe("ZAPPOL01 compiled sBPFv3 in LiteSVM", () => {
     );
     const fakeMint = Keypair.generate();
     const fakePool = Keypair.generate().publicKey;
-    w.svm.setAccount({ address: addr(fakePool), lamports: 10_000_000n as Lamports, data: new Uint8Array(accData(w.svm, pool.pool)), programAddress: addr(POL_ID), executable: false, space: 280n });
+    w.svm.setAccount({ address: addr(fakePool), lamports: 10_000_000n as Lamports, data: new Uint8Array(accData(w.svm, pool.pool)), programAddress: addr(POL_ID), executable: false, space: 320n });
     const notMeteoraBin = Keypair.generate().publicKey;
     w.svm.setAccount({ address: addr(notMeteoraBin), lamports: 10_000_000n as Lamports, data: new Uint8Array(64), programAddress: addr(w.attacker.publicKey), executable: false, space: 64n });
 
@@ -601,6 +627,19 @@ describe("ZAPPOL01 compiled sBPFv3 in LiteSVM", () => {
     ];
     for (const [label, o, code] of spoofs) reverts(send(w.svm, [repriceIx(w, pool, o)], w.attacker), label, code);
     reverts(send(w.svm, [repriceIx(w, pool, {}, [notMeteoraBin])], w.attacker), "bin array not owned by Meteora", E.INVALID_BIN_ARRAY);
+    // Meteora-owned, but a BinArray of another LbPair, or not a BinArray at all.
+    const foreignBin = Keypair.generate().publicKey;
+    const fb = Buffer.alloc(64);
+    BIN_ARRAY_DISC.copy(fb, 0);
+    Keypair.generate().publicKey.toBuffer().copy(fb, 24);
+    w.svm.setAccount({ address: addr(foreignBin), lamports: 10_000_000n as Lamports, data: new Uint8Array(fb), programAddress: addr(METEORA), executable: false, space: 64n });
+    reverts(send(w.svm, [repriceIx(w, pool, {}, [foreignBin])], w.attacker), "bin array of another LbPair", E.INVALID_BIN_ARRAY);
+    const noDisc = Keypair.generate().publicKey;
+    const nd = Buffer.alloc(64);
+    w.lbPair.toBuffer().copy(nd, 24);
+    w.svm.setAccount({ address: addr(noDisc), lamports: 10_000_000n as Lamports, data: new Uint8Array(nd), programAddress: addr(METEORA), executable: false, space: 64n });
+    reverts(send(w.svm, [repriceIx(w, pool, {}, [noDisc])], w.attacker), "Meteora account that is not a BinArray", E.INVALID_BIN_ARRAY);
+    reverts(send(w.svm, [repriceIx(w, pool, {}, [...w.binArrays, ...w.binArrays, w.binArrays[0]!])], w.attacker), "5 bin arrays (max 4)");
 
     // Gates.
     const fresh = world(0);

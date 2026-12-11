@@ -172,6 +172,9 @@ def polRatchetLines : List String := Id.run do
             out := s!"PRATCHET {mode} {b2n inv} {fl} {mn} {mx} => {showNatErr toString r}" :: out
   return out.reverse
 
+def showRep (r : Except Nat (Int × Int × Int × Int × Bool × Int)) : String :=
+  showNatErr (fun t => s!"{t.1} {t.2.1} {t.2.2.1} {t.2.2.2.1} {b2n t.2.2.2.2.1} {t.2.2.2.2.2}") r
+
 def polRepriceLines : List String := Id.run do
   let mut out := []
   for q in ([0, 655360, 720895, -655360, -655361] : List Int) do
@@ -187,7 +190,22 @@ def polRepriceLines : List String := Id.run do
                     for (lo, hi) in ([(-34, 34), (0, 8), (20, 10)] : List (Int × Int)) do
                       for a in ([-6, 4, 10, 16] : List Int) do
                         let r := Pol.planReprice q center fl hw drift mode inv obs now last cd lo hi a
-                        out := s!"PREPRICE {q} {center} {fl} {hw} {drift} {mode} {b2n inv} {obs} {now} {last} {cd} {lo} {hi} {a} => {showNatErr (fun t => s!"{t.1} {t.2.1} {t.2.2.1} {t.2.2.2}") r}" :: out
+                        out := s!"PREPRICE {q} {center} {fl} {hw} {drift} {mode} {b2n inv} {obs} {now} {last} {cd} {lo} {hi} {a} => {showRep r}" :: out
+  -- v1.1 rolling: far moves (both signs, past 1,400 bins), envelope edges, i32 limits of the new position.
+  for q in ([0, 65536 * 35, 65536 * 39, -65536 * 35, -65536 * 1500, 65536 * 100000, 65536 * 443636,
+      -65536 * 443636, 65536 * (2147483647 - 34), 65536 * (2147483647 - 33), 65536 * (-2147483648 + 34),
+      65536 * (-2147483648 + 33), 65536 * 2147483647] : List Int) do
+    for hw in ([1, 5, 34, 35, 255] : List Nat) do
+      for (lo, hi) in ([(-34, 34), (0, 68), (-1534, -1466), (i32min, i32min + 68), (i32max - 68, i32max),
+          (5, 4)] : List (Int × Int)) do
+        for da in ([-300, -35, -34, -5, -1, 0, 1, 5, 34, 35] : List Int) do
+          for mode in ([0, 1] : List Nat) do
+            for inv in [false, true] do
+              let e := Pol.ewmaBin q
+              let a := e + da
+              if i32min ≤ a ∧ a ≤ i32max then
+                let r := Pol.planReprice q 0 0 hw 2 mode inv 3 100 0 60 lo hi a
+                out := s!"PREPRICE {q} 0 0 {hw} 2 {mode} {b2n inv} 3 100 0 60 {lo} {hi} {a} => {showRep r}" :: out
   return out.reverse
 
 def polCompoundLines : List String := Id.run do
@@ -201,7 +219,8 @@ def polCompoundLines : List String := Id.run do
   return out.reverse
 
 def polStrandLines : List String := Id.run do
-  let vals : List Nat := [0, 1, 2, 49, 50, 51, 100, 1000, 1000000, u64max - 1, u64max]
+  let vals : List Nat := [0, 1, 2, 49, 50, 51, 100, 255, 256, 257, 1000, 12800, 12850, 12851, 13000, 1000000,
+    u64max - 1, u64max]
   let mut out := []
   for pre in vals do
     for post in vals do

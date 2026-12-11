@@ -32,7 +32,10 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
-      - name: LiteSVM exploit suites (compiled sBPF binaries in tests/fixtures)
+      - name: Fetch the real Meteora DLMM mainnet binary (sha256-pinned)
+        run: ./scripts/fetch-meteora-dlmm.sh
+
+      - name: LiteSVM exploit suites (compiled sBPF binaries in tests/fixtures, real Meteora DLMM)
         run: |
           bun install --ignore-scripts
           bun test tests/

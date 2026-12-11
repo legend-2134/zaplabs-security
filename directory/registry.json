@@ -123,8 +123,8 @@
       "source": "program-pol/src/lib.rs",
       "binary": {
         "fixture": "tests/fixtures/zaplabs_pol.so",
-        "bytes": 39096,
-        "sha256": "a1aff20ec2006d9fd68ad2c4fcc30acc2076ca9931488f105a086aeefcac4cd0",
+        "bytes": 45480,
+        "sha256": "4d30ecfd30177d5a40de1eadec4f44cdf2fa1109286ff4cd5c82bf3edee483c2",
         "elf_flags": "0x3",
         "sbpf_v3": true
       },
@@ -132,15 +132,15 @@
       "upgrade_authority_note": "Not deployed. This is the binary that would be deployed; the deployment and its --final burn have not happened.",
       "lean": {
         "file": "formal/ZapLabs/PolAutonomous.lean",
-        "theorems": ["validate_params_bounds", "clampStep_abs_le", "stepMag_le", "observe_step_bound", "ewmaBin_shift_le", "stepObserve_q", "stepReprice_fields", "stepCompound_eq", "clampTarget_within", "planReprice_active_in_range", "planReprice_floor", "step_q_bound", "run_q_bound", "S3_flash_loan_single_slot_immunity", "S2_zero_admin_and_ratchet_monotonicity", "S4_non_stranding_redeployment", "S1_no_principal_extraction"]
+        "theorems": ["validate_params_bounds", "clampStep_abs_le", "stepMag_le", "observe_step_bound", "ewmaBin_shift_le", "stepObserve_q", "stepReprice_fields", "stepCompound_eq", "clampTarget_within", "planReprice_target", "planReprice_floor", "step_epoch", "run_epoch_monotone", "step_q_bound", "run_q_bound", "S3_flash_loan_single_slot_immunity", "S2_zero_admin_and_ratchet_monotonicity", "S4_non_stranding_redeployment", "S5_unbounded_rolling", "S1_no_principal_extraction"]
       },
-      "differential": {"kinds": ["PPARAMS", "POBS", "PCLAMP", "PRATCHET", "PREPRICE", "PCOMPOUND", "PSTRAND"], "vectors": 122278},
-      "litesvm": [{"file": "tests/program-pol-litesvm.test.ts", "tests": 7, "assertions": 79}],
+      "differential": {"kinds": ["PPARAMS", "POBS", "PCLAMP", "PRATCHET", "PREPRICE", "PCOMPOUND", "PSTRAND"], "vectors": 136641},
+      "litesvm": [{"file": "tests/program-pol-litesvm.test.ts", "tests": 7, "assertions": 85}, {"file": "tests/program-pol-meteora-real.test.ts", "tests": 4, "assertions": 88}, {"file": "tests/meteora-real/roll-vs-resize.test.ts", "tests": 1, "assertions": 15}],
       "scores": {
-        "S1": {"status": "proven", "theorems": ["S1_no_principal_extraction"], "note": "Proven for the CPIs this program builds once its account checks pass, assuming the LbPair reserves are not the pool's own ATAs. Meteora's behaviour inside those CPIs is outside the model, and LiteSVM runs against a mock Meteora."},
+        "S1": {"status": "proven", "theorems": ["S1_no_principal_extraction"], "note": "Proven for the CPIs this program builds once its account checks pass, assuming the LbPair reserves are not the pool's own ATAs. v1.1 adds the position roll: its only lamport movements are the closed position's rent into the pool's rent vault PDA and back out into the new position. Meteora's behaviour inside those CPIs is outside the model; tests/program-pol-meteora-real.test.ts runs the staged binary against the real mainnet Meteora DLMM bytes (sha256-pinned by scripts/fetch-meteora-dlmm.sh)."},
         "S2": {"status": "proven", "theorems": ["S2_zero_admin_and_ratchet_monotonicity"], "note": "No signer is read after genesis, the parameters never change, and the floor is monotone under ratchet mode 1. Once deployed, this only holds for the code if the upgrade authority is burned. In ratchet mode 1 a pump raises the floor for good, so liquidity can sit out of range after a dump."},
         "S3": {"status": "proven", "theorems": ["S3_flash_loan_single_slot_immunity"], "note": "Observations need at least min_obs_slots (5 or more) between them, and each moves the EWMA by at most max_step_bins. Holding a price across k observations still moves it by up to k * max_step_bins, which matters on thin pools."},
-        "S4": {"status": "proven", "theorems": ["S4_non_stranding_redeployment"], "note": "Enforced by an on-chain balance check after the add CPI, which reverts otherwise."}
+        "S4": {"status": "proven", "theorems": ["S4_non_stranding_redeployment"], "note": "Enforced by an on-chain balance check after the add CPI, which reverts otherwise. v1.1 also tolerates up to 256 base units of rounding dust per token: on real Meteora, v1.0 reverted every reprice once one side had sold out (found by the real-binary suite, not by the mock). S5_unbounded_rolling (v1.1) proves the pool can follow the price any distance: a range that no longer fits rolls to a fresh 69-bin position, with no 1,400-bin ceiling."}
       }
     }
   ],

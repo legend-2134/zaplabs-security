@@ -77,11 +77,14 @@ axioms, no `Lean.ofReduceBool` (no `native_decide`). `lake build` prints this re
 #print axioms ZapLabs.Pol.stepReprice_fields
 #print axioms ZapLabs.Pol.stepCompound_eq
 #print axioms ZapLabs.Pol.clampTarget_within
-#print axioms ZapLabs.Pol.planReprice_active_in_range
+#print axioms ZapLabs.Pol.planReprice_target
 #print axioms ZapLabs.Pol.planReprice_floor
+#print axioms ZapLabs.Pol.step_epoch
+#print axioms ZapLabs.Pol.run_epoch_monotone
 #print axioms ZapLabs.Pol.step_q_bound
 #print axioms ZapLabs.Pol.run_q_bound
 #print axioms ZapLabs.Pol.S3_flash_loan_single_slot_immunity
 #print axioms ZapLabs.Pol.S2_zero_admin_and_ratchet_monotonicity
 #print axioms ZapLabs.Pol.S4_non_stranding_redeployment
 #print axioms ZapLabs.Pol.S1_no_principal_extraction
+#print axioms ZapLabs.Pol.S5_unbounded_rolling

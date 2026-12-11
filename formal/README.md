@@ -37,12 +37,13 @@ no Lean source contains `sorry`/`admit`/`axiom`, and every theorem's `#print axi
   (`compute_fair_wsol_from_lb_pair` with all of `Fp64`, `compute_clamped_side_range`,
   `verify_add_liquidity_payload`, `min_required_deploy`, and the settlement split block of
   `ix_settle_sol_to_owner`; for ZAPPOL01 the whole `pure` section of `program-pol/src/lib.rs`).
-  `lake exe verify-vectors` evaluates the Lean models on 192,955
+  `lake exe verify-vectors` evaluates the Lean models on 207,318
   boundary vectors (`active_id` at ±500,000 and `i32::MIN/MAX`, bin steps 0..65535, envelope
   edges, `i32` saturation, cost-floor edges, fee 0/10/200/201/65535, `u64::MAX` balances; for
   ZAPPOL01, flash wicks to `i32::MIN/MAX`, inverted ratchets, envelope-boundary bins, `u64::MAX`
-  slots and the 98% edge) and the crate recomputes each one with the real Rust code:
-  **192,955 compared, 0 mismatches**.
+  slots, the 98% and 256-unit dust edges, and v1.1 rolls: moves of +-35 to +-443,636 bins and position
+  envelopes at the `i32` limits) and the crate recomputes each one with the real Rust code:
+  **207,318 compared, 0 mismatches**.
 
 ### Not modelled (assumed to pass)
 
@@ -90,22 +91,32 @@ compiled sBPF bytecode; the differential test ties the two together for the pure
 
 ### `ZapLabs/PolAutonomous.lean` (ZAPPOL01, staged, not deployed)
 
-The four directory properties. Unlike the modules above, this one also models the program's account
-binding and the Meteora CPIs it builds (`S1`), and the pool as a state machine over arbitrary
-transaction sequences (`S2`, `S3`).
+The four directory properties, plus the v1.1 rolling guarantee (`S5`). Unlike the modules above, this
+one also models the program's account binding and the Meteora CPIs it builds, with their token and
+lamport movements (`S1`), and the pool as a state machine over arbitrary transaction sequences
+(`S2`, `S3`, `S5`).
 
 | Theorem | Statement |
 |---|---|
-| `S1_no_principal_extraction` | For every instruction and every account list that passes `bind_common` + `bind_pool_accounts`, each CPI targets the Meteora DLMM program, and every token movement it requests is between the pool's own ATAs (fixed at genesis) and the reserves the live LbPair records. Assumes those reserves are not the pool's ATAs. |
+| `S1_no_principal_extraction` | For every instruction, with or without a roll, and every account list that passes `bind_common` + `bind_pool_accounts` (+ the roll-block checks), each CPI targets the Meteora DLMM program; every token movement it requests is between the pool's own ATAs (fixed at genesis) and the reserves the live LbPair records; every lamport movement is the current position's rent into the pool's rent vault PDA, or rent out of that vault into the newly created position. Assumes those reserves are not the pool's ATAs. |
 | `S2_zero_admin_and_ratchet_monotonicity` | No outcome of `ObserveOracle`, `CrankReprice` or `CompoundFees` depends on who sends it; no transaction sequence changes the genesis parameters; with `ratchet_mode = 1`, over any sequence the floor only rises (canonical) or only falls (inverted). |
 | `S3_flash_loan_single_slot_immunity` | An observation in any slot before `last_obs_slot + min_obs_slots` (`>= 5`) is refused; over any `k` transactions, with arbitrary spot bins, the EWMA bin moves by at most `k * max_step_bins`. |
-| `S4_non_stranding_redeployment` | Every accepted `CrankReprice` / `CompoundFees` leaves `post * 100 <= pre * 2` of each token idle (at least 98% redeployed). |
+| `S4_non_stranding_redeployment` | Every accepted `CrankReprice` / `CompoundFees` leaves, of each token, `post * 100 <= pre * 2` idle (at least 98% redeployed) or at most 256 base units of rounding dust. |
+| `S5_unbounded_rolling` | (v1.1) Whatever the distance between the EWMA bin and the current position, once the gates pass and the active bin is inside `[e - hw, e + hw]`, a reprice (ratchet off) is accepted, rolling to a fresh `[e - 34, e + 34]` position when the range no longer fits: no 1,400-bin ceiling. Every accepted reprice lands its range inside the position it deploys into. Each roll advances `position_epoch` by exactly one and nothing lowers it, so each roll's base PDA `["zappol_base", pool, epoch]` is fresh. |
 
 What these do *not* say: S3 bounds the oracle per observation; it does not stop an attacker who
 holds the price across `k` observations (`k * min_obs_slots` slots) from moving the EWMA by up to
 `k * max_step_bins`. S1 is about the CPIs this program emits; Meteora's own pricing, rounding and
-fee behaviour is outside the model (the LiteSVM suite runs against a mock Meteora). In ratchet mode
-1 a pump raises the floor permanently, so liquidity can sit out of range after a dump.
+fee behaviour is outside the model; `tests/program-pol-meteora-real.test.ts` runs the staged binary
+against the real mainnet Meteora DLMM bytes (fetched and sha256-pinned by
+`scripts/fetch-meteora-dlmm.sh`), including rolls across negative bin arrays and a 1,701-bin roll.
+In ratchet mode 1 a pump raises the floor permanently, so liquidity can sit out of range after a dump.
+
+**v1.0 -> v1.1 finding (real Meteora only).** v1.0 required `post * 100 <= pre * 2` with no dust
+allowance. Real Meteora leaves 1-5 base units per side after an add; once the price had crossed the
+position, the side that had sold out held only that dust, nothing could place it, and every
+`CrankReprice` reverted with `ERR_STRANDED_LIQUIDITY`. The mock never left dust, so the v1.0 suite
+passed. v1.1 tolerates up to 256 base units.
 
 ## Findings: where the code differs from the informal claims
 
@@ -135,6 +146,7 @@ fee behaviour is outside the model (the LiteSVM suite runs against a mock Meteor
 'ZapLabs.Pol.S1_no_principal_extraction' depends on axioms: [propext, Classical.choice, Quot.sound]
 'ZapLabs.Pol.S2_zero_admin_and_ratchet_monotonicity' depends on axioms: [propext, Quot.sound]
 'ZapLabs.Pol.S3_flash_loan_single_slot_immunity' depends on axioms: [propext, Quot.sound]
-'ZapLabs.Pol.S4_non_stranding_redeployment' depends on axioms: [propext]
-AUDIT OK: 62 theorems, 0 sorry/admit/axiom, only standard kernel axioms
+'ZapLabs.Pol.S4_non_stranding_redeployment' depends on axioms: [propext, Quot.sound]
+'ZapLabs.Pol.S5_unbounded_rolling' depends on axioms: [propext, Classical.choice, Quot.sound]
+AUDIT OK: 65 theorems, 0 sorry/admit/axiom, only standard kernel axioms
 ```

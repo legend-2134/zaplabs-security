@@ -19,6 +19,7 @@
     "bs58": "^6.0.0"
   },
   "devDependencies": {
+    "@coral-xyz/anchor": "0.31.0",
     "@types/bun": "latest",
     "litesvm": "^1.6.3",
     "typescript": "^5.7.3"

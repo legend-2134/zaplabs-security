@@ -74,6 +74,8 @@ fn main() {
     let mut d = String::new();
     d += &lines(&pol, "pub const ERR_");
     d += &lines(&pol, "pub const MIN_OBS_FOR_REPRICE");
+    d += &lines(&pol, "pub const STRAND_DUST");
+    d += &lines(&pol, "pub const POSITION_HALF_WIDTH");
     for f in ["pub fn validate_params(", "pub fn ewma_bin(", "pub fn observe_step(", "pub fn clamp_target(",
               "pub fn ratchet_floor(", "pub fn plan_reprice(", "pub fn plan_compound(", "pub fn non_stranding_ok("] {
         d += &item(&pol, f);

@@ -149,7 +149,7 @@ fn rust_result(kind: &str, a: &[&str]) -> String {
                                              b(a[6]), a[7].parse().unwrap(), a[8].parse().unwrap(),
                                              a[9].parse().unwrap(), a[10].parse().unwrap(), a[11].parse().unwrap(),
                                              a[12].parse().unwrap(), a[13].parse().unwrap()),
-                           |(mn, mx, f, c)| format!("{mn} {mx} {f} {c}")),
+                           |(mn, mx, f, c, roll, lo)| format!("{mn} {mx} {f} {c} {} {lo}", roll as u8)),
         "PCOMPOUND" => pres_wrap(pol::plan_compound(a[0].parse().unwrap(), a[1].parse().unwrap(), a[2].parse().unwrap(),
                                                a[3].parse().unwrap(), a[4].parse().unwrap()),
                             |(x, y)| format!("{x} {y}")),

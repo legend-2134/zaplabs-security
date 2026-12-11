@@ -107,12 +107,12 @@ Read the full multi-campaign security report — including all **126 verified fi
 
 ## 5. Formal Verification (Lean 4)
 
-[`formal/`](formal/) contains 62 kernel-checked Lean 4 theorems (pure Lean `v4.36.0`, no Mathlib, **0 `sorry`, 0 `admit`, 0 custom axioms**) about faithful models of the four programs' arithmetic and authorization logic, each definition annotated with its Rust source lines:
+[`formal/`](formal/) contains 65 kernel-checked Lean 4 theorems (pure Lean `v4.36.0`, no Mathlib, **0 `sorry`, 0 `admit`, 0 custom axioms**) about faithful models of the four programs' arithmetic and authorization logic, each definition annotated with its Rust source lines:
 
 - **`ZAPPOS01`**: owner-only value conservation (`owner + fee = distributable`, fee `<= 2%`, no overflow), fee-free sovereign exit, treasury rent-floor safety, the 48h timelock cannot be bypassed, an instant `UpdateConfig` invalidates any pending proposal, and the instant path cannot raise fees, move the treasury or add keepers.
 - **`ZAPING01`**: the 1.0 SOL reserve-depth check, the 93% oracle floor for canonical and inverted pools, and `Fp64` normalization (Q64 `mul`/`pow` never overflow `u128`).
 - **`ZAPCRANK01`**: envelope and cost-floor clamping, drift and cooldown gates, ImBalanced-only strategies and the `>= 98%` deployment check.
-- **`ZAPPOL01`** (staged, **not deployed**): the four directory properties S1-S4 below, including an account-binding and CPI model and the pool as a state machine over arbitrary transaction sequences.
+- **`ZAPPOL01`** (staged, **not deployed**, v1.1): the four directory properties S1-S4 below, including an account-binding and CPI model (token and lamport movements, with the v1.1 position roll) and the pool as a state machine over arbitrary transaction sequences, plus `S5_unbounded_rolling`: the pool follows the price any distance by closing its 69-bin position and opening a fresh one at an epoch PDA, with no 1,400-bin ceiling.
 
 Anyone can reproduce the proofs in one command (about 6 s once the toolchain is installed):
 
@@ -121,7 +121,7 @@ curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolch
 cd formal && ./audit.sh
 ```
 
-`./diff/run.sh` additionally compiles the verbatim Rust functions extracted from `program*/src/lib.rs` and compares them with the Lean models on 192,955 boundary vectors (0 mismatches). See [`formal/README.md`](formal/README.md) for every theorem, the modelling assumptions, and three places where the code is stricter or narrower than its informal description.
+`./diff/run.sh` additionally compiles the verbatim Rust functions extracted from `program*/src/lib.rs` and compares them with the Lean models on 207,318 boundary vectors (0 mismatches). See [`formal/README.md`](formal/README.md) for every theorem, the modelling assumptions, and three places where the code is stricter or narrower than its informal description.
 
 ---
 
@@ -146,5 +146,5 @@ Replay everything (Lean proofs, differential test, LiteSVM suites, directory inc
 git clone https://github.com/legend-2134/zaplabs-security && cd zaplabs-security && ./audit.sh
 ```
 
-`ZAPPOL01` ships here as source (`program-pol/`), its staged binary (`tests/fixtures/zaplabs_pol.so`, sBPFv3, reproducible with `cargo build-sbf --arch v3`) and a LiteSVM suite against a deliberately permissive Meteora mock (`tests/fixtures/mock-meteora-pol/`). It has no program address yet; nothing about it is live.
+`ZAPPOL01` ships here as source (`program-pol/`), its staged binary (`tests/fixtures/zaplabs_pol.so`, sBPFv3, reproducible with `cargo build-sbf --arch v3`) a LiteSVM suite against a deliberately permissive Meteora mock (`tests/fixtures/mock-meteora-pol/`, isolates ZAPPOL01's own checks), and two suites against the **real Meteora DLMM program**: its mainnet bytes, fetched and sha256-pinned by [`scripts/fetch-meteora-dlmm.sh`](scripts/fetch-meteora-dlmm.sh) (not redistributed here). `tests/program-pol-meteora-real.test.ts` runs genesis, reprice and compound on a real pair with real swaps, rolls the position across bin arrays -1 to -5 (negative bins) with the rent recycled 1:1, rolls 1,701 bins in one crank, and attacks every roll account; `tests/meteora-real/roll-vs-resize.test.ts` measures why v1.1 rolls instead of resizing (resize jumps stop at 1,400 bins after 15 grow instructions and ~0.8 SOL of fronted rent). The real-binary suite found the v1.0 bug fixed in v1.1: Meteora's 1-5 base units of rounding dust made every reprice revert once one side had sold out. It has no program address yet; nothing about it is live.
 

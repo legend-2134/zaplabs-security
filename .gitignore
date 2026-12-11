@@ -5,3 +5,6 @@ dist/
 .env
 .env.*
 target/
+
+# Meteora DLMM mainnet binary: fetched + sha256-pinned by scripts/fetch-meteora-dlmm.sh, not redistributed
+tests/fixtures/meteora_dlmm_mainnet.so
