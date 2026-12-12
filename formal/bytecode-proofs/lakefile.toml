@@ -1,0 +1,17 @@
+name = "zaplabs-bytecode-proofs"
+version = "0.1.0"
+defaultTargets = ["BytecodeProofs"]
+
+[leanOptions]
+autoImplicit = false
+linter.unusedSimpArgs = false
+
+# lean-svm (AGPL-3.0): the sBPF / ELF loader / VM semantics the theorems are stated against.
+[[require]]
+name = "svm"
+git = "https://github.com/asymmetric-research/lean-svm"
+rev = "23b1d07a9cd711a4a6f90e971d9ef19cdd4f9dd4"
+
+[[lean_lib]]
+name = "BytecodeProofs"
+moreLeanArgs = ["--tstack=1048576"]

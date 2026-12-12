@@ -1,6 +1,7 @@
 # ZapLabs — Public Security & On-Chain Verification
 
 [![Lean 4 proofs](https://github.com/legend-2134/zaplabs-security/actions/workflows/lean-verify.yml/badge.svg)](https://github.com/legend-2134/zaplabs-security/actions/workflows/lean-verify.yml)
+[![Bytecode proofs](https://github.com/legend-2134/zaplabs-security/actions/workflows/bytecode-proofs.yml/badge.svg)](https://github.com/legend-2134/zaplabs-security/actions/workflows/bytecode-proofs.yml)
 
 This repository contains the exact immutable Solana on-chain program source (`program/src/lib.rs`), compiled mainnet BPF bytecode verification instructions, the zero-trust Sovereign CLI & 48-byte strategy auditor (`packages/pro/`), standalone `LiteSVM` exploit-reversion proofs (`tests/`), and the complete security audit disclosure ledger (`audits/SECURITY_AUDIT_REPORT.md`) for **ZapLabs** ([zaplabs.io](https://zaplabs.io)).
 
@@ -122,6 +123,38 @@ cd formal && ./audit.sh
 ```
 
 `./diff/run.sh` additionally compiles the verbatim Rust functions extracted from `program*/src/lib.rs` and compares them with the Lean models on 207,318 boundary vectors (0 mismatches). See [`formal/README.md`](formal/README.md) for every theorem, the modelling assumptions, and three places where the code is stricter or narrower than its informal description.
+
+### Proofs about the deployed bytecode itself
+
+The theorems above are about models of the Rust source. [`formal/bytecode-proofs/`](formal/bytecode-proofs/README.md) is a separate package whose 62 audited Lean theorems are about the **compiled sBPF v3 bytes**, stated against [lean-svm](https://github.com/asymmetric-research/lean-svm) (Asymmetric Research), an executable Lean model of the Solana runtime.
+
+The main result, `zappos01_settle_sol_to_owner`, covers `SettleSolToOwner` (Ix 4) of the live `ZAPPOS01` binary (SHA-256 `cbb99ca8…`) from the entrypoint to the exit, for every account list and input layout, for both open and closing vaults:
+
+- **No CPI** on any run, including runs that fail.
+- **If it returns success:**
+  - the two credited accounts are the owner stored in the vault and the treasury stored in the config;
+  - the caller signed, and is that owner or one of the config's keepers; a keeper is accepted only while the vault is not locked;
+  - the fee is 0 for the owner, and `min(fee_bps, 200)` basis points for a keeper, on the balance above the rent minimum;
+  - closing a vault pays out its whole balance and zeroes all of its data.
+
+It also proves that unknown opcodes and unsigned callers are rejected, for all 11 `ZAPPOS01` instructions.
+
+**What it doesn't cover:**
+
+- It does not promise that a settle succeeds, only what must be true when it does.
+- The final balances are stated for when the vault, owner and treasury are three different accounts. If any coincide, the theorem gives the exact final memory instead.
+- What the runtime does after the program exits.
+- Signed calls to the other ten `ZAPPOS01` instructions, including the ones that make CPIs.
+- `ZAPING01` and `ZAPCRANK01`. For the staged `ZAPPOL01`, only its rejection of unknown opcodes is proved.
+- The theorems are about lean-svm's model of the runtime. It is tested against Firedancer's conformance fixtures, but it is still a model.
+
+[CI](.github/workflows/bytecode-proofs.yml) builds the package from scratch, re-checks the theorems with two kernels (`leanchecker` and `nanoda`), and compares the proved bytes with the program on mainnet. To run the same check yourself (Linux, about 8 GB of free RAM, with `elan`, `python3` and the Solana CLI):
+
+```bash
+cd formal/bytecode-proofs && ./check.sh --onchain
+```
+
+`formal/bytecode-proofs/` is licensed under **AGPL-3.0-only**, because it builds on lean-svm; see its [`LICENSE`](formal/bytecode-proofs/LICENSE) and [`NOTICE`](formal/bytecode-proofs/NOTICE). The MIT license of this repository does not apply to that folder.
 
 ---
 

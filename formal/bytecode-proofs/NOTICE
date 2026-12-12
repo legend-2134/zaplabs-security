@@ -1,0 +1,24 @@
+ZapLabs bytecode proofs
+=======================
+
+This directory is licensed under the GNU Affero General Public License,
+version 3 (AGPL-3.0-only). The full license text is in LICENSE.
+
+It depends on, and imports, lean-svm:
+
+    lean-svm — an executable Lean 4 model of the Solana runtime
+    https://github.com/asymmetric-research/lean-svm
+    Copyright (c) Asymmetric Research and lean-svm contributors
+    Licensed under the GNU Affero General Public License v3.0
+    Pinned revision: 23b1d07a9cd711a4a6f90e971d9ef19cdd4f9dd4 (lake-manifest.json)
+
+lean-svm is fetched by Lake into .lake/packages/svm and is not vendored
+here. BytecodeProofs/Load.lean contains `vInstr`, a verbatim adaptation of
+lean-svm's `Svm.verifyInstr` (Svm/Spec/Sbpf/Verify.lean) with its program
+argument abstracted; `verifyInstr_eq` proves the two equal by `rfl`.
+
+Because this work is a derivative that links lean-svm, it is distributed
+under AGPL-3.0, and it is kept isolated: no other ZapLabs code imports it,
+and it imports no other ZapLabs code. The only ZapLabs material here is
+the two compiled program binaries in bin/ (one of them public on mainnet)
+and notes about their disassembly.

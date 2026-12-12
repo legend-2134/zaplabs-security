@@ -1,0 +1,59 @@
+name: Bytecode proofs
+
+# Rebuilds formal/bytecode-proofs from scratch (no cache), re-checks the
+# theorems with two independent kernels, and compares the proved bytes with
+# the ZAPPOS01 program on mainnet. Needs no secrets: the only network reads
+# are the toolchains, lean-svm and the public mainnet RPC.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - formal/bytecode-proofs/**
+      - .github/workflows/bytecode-proofs.yml
+  pull_request:
+    paths:
+      - formal/bytecode-proofs/**
+      - .github/workflows/bytecode-proofs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SOLANA_VERSION: v4.4.2
+  SOLANA_SHA256: 165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install elan (Lean toolchain manager)
+        run: |
+          curl -sSfL https://elan.lean-lang.org/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Install the Solana CLI (sha256-pinned)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 3 -o solana.tar.bz2 "https://github.com/anza-xyz/agave/releases/download/$SOLANA_VERSION/solana-release-x86_64-unknown-linux-gnu.tar.bz2"
+          echo "$SOLANA_SHA256  solana.tar.bz2" | sha256sum -c -
+          tar xjf solana.tar.bz2 solana-release/bin/solana
+          echo "$RUNNER_TEMP/solana-release/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch the pinned Lean toolchain
+        working-directory: formal/bytecode-proofs
+        run: elan toolchain install "$(cat lean-toolchain)"
+
+      # 4 Lean jobs at most; the whole check peaks well under the runner's 16 GB.
+      - name: Check every claim, and the bytes on mainnet
+        working-directory: formal/bytecode-proofs
+        env:
+          LEAN_NUM_THREADS: "4"
+        run: ./check.sh --onchain
